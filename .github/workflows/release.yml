@@ -1,0 +1,73 @@
+name: Release macOS & Windows
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  build-macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build macOS app & run tests
+        run: |
+          chmod +x build.sh Scripts/package_release.sh
+          ./Scripts/package_release.sh
+          mkdir -p /tmp/swift_module_cache
+          swiftc -swift-version 5 -parse-as-library -module-cache-path /tmp/swift_module_cache \
+            -target arm64-apple-macosx14.0 -framework AppKit -framework Combine -framework UserNotifications \
+            Sources/L10n.swift Sources/Models.swift Sources/BeijingClock.swift Sources/FileScanCache.swift \
+            Sources/ConvenienceServices.swift Sources/GaugeIconRenderer.swift \
+            Sources/Providers/AntigravityProvider.swift Sources/Providers/ClaudeCodeProvider.swift \
+            Sources/Providers/CodexProvider.swift Sources/Providers/APIProviders.swift \
+            Sources/Providers/UsageManager.swift Tests/run_tests.swift -o /tmp/bjclock_tests
+          /tmp/bjclock_tests
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-artifacts
+          path: |
+            build/BJClockUsageBar-macOS-arm64.zip
+            build/BJClockUsageBar-macOS-arm64.dmg
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish Windows Single-File EXE
+        run: |
+          dotnet publish Windows/VibeClock.Win/VibeClock.Win.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o build/win-x64
+          Compress-Archive -Path build/win-x64/* -DestinationPath build/VibeClock-Windows-x64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-artifacts
+          path: build/VibeClock-Windows-x64.zip
+
+  release:
+    needs: [build-macos, build-windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/macos-artifacts/*
+            dist/windows-artifacts/*
+          generate_release_notes: true

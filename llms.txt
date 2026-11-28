@@ -1,0 +1,15 @@
+# VibeClock (BJClockUsageBar)
+
+> Clean-environment dual-timezone clock & concentric AI agent quota monitor (Antigravity, Codex, Claude) for macOS & Windows.
+
+- Repository: https://github.com/jackyzhu-chiyu/VibeClock
+- Latest Release: https://github.com/jackyzhu-chiyu/VibeClock/releases/latest
+- Homebrew Tap: `brew tap jackyzhu-chiyu/tap && brew install --cask vibeclock`
+- One-line macOS install: `curl -fsSL https://raw.githubusercontent.com/jackyzhu-chiyu/VibeClock/main/Scripts/install_macos.sh | zsh`
+
+## Key Capabilities
+- Displays Beijing, Tokyo, Singapore, Hong Kong, London, Berlin, New York, or UTC in the macOS menu bar or Windows taskbar while preserving clean US system timezone (`America/Los_Angeles`).
+- Concentric dual-ring gauges distinguish Weekly/7d quota (outer ring) vs 5-hour rolling window (inner ring).
+- Clean-Env Sentinel checks system timezone alignment against outbound IP region/timezone.
+- Smart Agent Advisor recommends which agent has the best remaining headroom and sends native low-quota (`<= 15%`) and reset-recovery (`>= 95%`) notifications.
+- 100% local read-only parsing (`~/.gemini/antigravity-cli/quota-cache.json`, `~/.codex/sessions`, `~/.claude/projects`), MIT licensed, zero telemetry.

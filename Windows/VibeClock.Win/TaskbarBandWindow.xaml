@@ -1,0 +1,20 @@
+<Window x:Class="VibeClock.Win.TaskbarBandWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:VibeClock.Win"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        SizeToContent="WidthAndHeight"
+        MouseLeftButtonUp="OnMouseClick">
+    <Border x:Name="PillBorder" CornerRadius="14" Padding="10,4" Background="#DD161B26" BorderBrush="#4438BDF8" BorderThickness="1">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <TextBlock x:Name="ClockText" Foreground="#F1F5F9" FontFamily="Consolas" FontWeight="SemiBold" FontSize="12.5" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <local:ConcentricRingControl x:Name="AgyRing" Width="18" Height="18" Margin="0,0,6,0" OuterColor="#0EA5E9" InnerColor="#8B5CF6"/>
+            <local:ConcentricRingControl x:Name="CodexRing" Width="18" Height="18" OuterColor="#10B981" InnerColor="#06B6D4"/>
+        </StackPanel>
+    </Border>
+</Window>

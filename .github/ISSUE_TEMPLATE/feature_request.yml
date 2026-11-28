@@ -1,0 +1,35 @@
+name: 💡 Feature Request / 功能建议
+description: Request a new AI provider, timezone, or convenience feature for VibeClock
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: provider
+    attributes:
+      label: AI Provider / Agent
+      description: Which AI coding tool or quota source would you like supported?
+      options:
+        - Cursor
+        - Windsurf
+        - GitHub Copilot
+        - Cline / Roo Code
+        - Antigravity / Codex / Claude enhancement
+        - Timezone / Clean-Env Sentinel
+        - Other
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Windows 11
+        - Windows 10
+        - Both macOS & Windows
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Use Case & Details
+      description: Describe what you want to see in the menu bar / taskbar and where the quota data lives (if known).
+    validations:
+      required: true

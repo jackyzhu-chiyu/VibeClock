@@ -1,0 +1,7 @@
+build/
+*.dmg
+*.zip
+.DS_Store
+Windows/**/bin/
+Windows/**/obj/
+*.user
