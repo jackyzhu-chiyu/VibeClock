@@ -174,7 +174,8 @@ final class StatusBarController: NSObject {
             let i = snap?.innerRemainingPercent
             let oInt = o.map { Int($0.rounded()) } ?? -1
             let iInt = i.map { Int($0.rounded()) } ?? -1
-            return "\(id.rawValue):\(oInt):\(iInt)"
+            let bal = snap?.balanceText ?? ""
+            return "\(id.rawValue):\(oInt):\(iInt):\(bal)"
         }
         return "\(config.gaugeStyle.rawValue)|" + parts.joined(separator: ",")
     }
@@ -188,11 +189,81 @@ final class StatusBarController: NSObject {
     }
 
     @objc private func togglePopover(_ sender: AnyObject?) {
+        let event = NSApp.currentEvent
+        let isRightClick = (event?.type == .rightMouseUp) ||
+            (event?.type == .leftMouseUp && event?.modifierFlags.contains(.control) == true)
+        if isRightClick {
+            if popover.isShown {
+                closePopover(sender)
+            }
+            showContextMenu()
+            return
+        }
+
         if popover.isShown {
             closePopover(sender)
         } else {
             showPopover()
         }
+    }
+
+    private func showContextMenu() {
+        let menu = buildContextMenu()
+        statusItem.menu = menu
+        statusItem.button?.performClick(nil)
+        statusItem.menu = nil
+    }
+
+    private func buildContextMenu() -> NSMenu {
+        let lang = manager.config.language
+        let menu = NSMenu()
+        let items: [(String, Selector?)] = [
+            (L10n.t("立即刷新", "Refresh Now", lang: lang), #selector(contextRefreshNow)),
+            (L10n.t("同步 AGY 配额", "Sync AGY Quota", lang: lang), #selector(contextSyncAgy)),
+            ("", nil),
+            (L10n.t("切换语言 (EN/中)", "Switch Language (EN/中)", lang: lang), #selector(contextToggleLanguage)),
+            (L10n.t("偏好设置...", "Preferences...", lang: lang), #selector(contextOpenPreferences)),
+            (L10n.t("缩小系统时钟...", "Shrink System Clock...", lang: lang), #selector(contextOpenSystemClock)),
+            ("", nil),
+            (L10n.t("退出 VibeClock", "Quit VibeClock", lang: lang), #selector(contextQuit))
+        ]
+        for (title, sel) in items {
+            if let sel {
+                let item = NSMenuItem(title: title, action: sel, keyEquivalent: "")
+                item.target = self
+                menu.addItem(item)
+            } else {
+                menu.addItem(NSMenuItem.separator())
+            }
+        }
+        return menu
+    }
+
+    @objc private func contextRefreshNow() {
+        manager.refreshNow(triggerAgySyncIfStale: false)
+        manager.refreshEnvStatusNow()
+    }
+
+    @objc private func contextSyncAgy() {
+        manager.syncAgyAndRefresh(force: true)
+    }
+
+    @objc private func contextToggleLanguage() {
+        manager.updateConfig {
+            $0.language = ($0.language == .zh) ? .en : .zh
+        }
+    }
+
+    @objc private func contextOpenPreferences() {
+        openPreferences()
+    }
+
+    @objc private func contextOpenSystemClock() {
+        openSystemClockSettings()
+    }
+
+    @objc private func contextQuit() {
+        NSApp.terminate(nil)
     }
 
     private func showPopover() {

@@ -9,6 +9,8 @@ enum GaugeIconRenderer {
             return NSColor(calibratedRed: 0.06, green: 0.73, blue: 0.51, alpha: 1.0) // Emerald (7d)
         case .claude:
             return NSColor(calibratedRed: 0.85, green: 0.47, blue: 0.34, alpha: 1.0) // Terracotta
+        case .falAI:
+            return NSColor(calibratedRed: 0.93, green: 0.28, blue: 0.60, alpha: 1.0) // Rose-Magenta
         case .deepseekAPI:
             return NSColor(calibratedRed: 0.23, green: 0.51, blue: 0.96, alpha: 1.0)
         case .openrouterAPI:
@@ -41,7 +43,15 @@ enum GaugeIconRenderer {
         }
     }
 
-    static func labelText(outerPercent: Double, innerPercent: Double?) -> String {
+    static func labelText(
+        outerPercent: Double,
+        innerPercent: Double?,
+        balanceText: String? = nil,
+        provider: ProviderID? = nil
+    ) -> String {
+        if provider?.isBalanceAPI == true, let bal = balanceText, !bal.isEmpty {
+            return bal
+        }
         let outInt = Int(max(0, min(100, outerPercent)).rounded())
         if let innerPercent {
             let inInt = Int(max(0, min(100, innerPercent)).rounded())
@@ -54,10 +64,17 @@ enum GaugeIconRenderer {
         outerPercent: Double,
         innerPercent: Double?,
         style: GaugeStyle,
-        size: CGFloat = 20
+        size: CGFloat = 20,
+        balanceText: String? = nil,
+        provider: ProviderID? = nil
     ) -> CGFloat {
         guard style == .concentricWithPercent else { return size }
-        let text = labelText(outerPercent: outerPercent, innerPercent: innerPercent) as NSString
+        let text = labelText(
+            outerPercent: outerPercent,
+            innerPercent: innerPercent,
+            balanceText: balanceText,
+            provider: provider
+        ) as NSString
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold)
         ]
@@ -72,7 +89,8 @@ enum GaugeIconRenderer {
         style: GaugeStyle,
         provider: ProviderID? = nil,
         size: CGFloat = 20,
-        showCenterLetter: Bool = true
+        showCenterLetter: Bool = true,
+        balanceText: String? = nil
     ) {
         let clampedOuter = max(0, min(100, outerPercent))
         let clampedInner = innerPercent.map { max(0, min(100, $0)) }
@@ -144,7 +162,12 @@ enum GaugeIconRenderer {
             }
 
             if style == .concentricWithPercent {
-                let text = labelText(outerPercent: clampedOuter, innerPercent: clampedInner) as NSString
+                let text = labelText(
+                    outerPercent: clampedOuter,
+                    innerPercent: clampedInner,
+                    balanceText: balanceText,
+                    provider: provider
+                ) as NSString
                 let attrs: [NSAttributedString.Key: Any] = [
                     .font: NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold),
                     .foregroundColor: NSColor.labelColor
@@ -183,9 +206,17 @@ enum GaugeIconRenderer {
         style: GaugeStyle,
         provider: ProviderID? = nil,
         size: CGFloat = 20,
-        showCenterLetter: Bool = true
+        showCenterLetter: Bool = true,
+        balanceText: String? = nil
     ) -> NSImage {
-        let totalWidth = gaugeWidth(outerPercent: outerPercent, innerPercent: innerPercent, style: style, size: size)
+        let totalWidth = gaugeWidth(
+            outerPercent: outerPercent,
+            innerPercent: innerPercent,
+            style: style,
+            size: size,
+            balanceText: balanceText,
+            provider: provider
+        )
         let imgSize = NSSize(width: totalWidth, height: size)
         let img = NSImage(size: imgSize, flipped: false) { _ in
             drawGauge(
@@ -196,7 +227,8 @@ enum GaugeIconRenderer {
                 style: style,
                 provider: provider,
                 size: size,
-                showCenterLetter: showCenterLetter
+                showCenterLetter: showCenterLetter,
+                balanceText: balanceText
             )
             return true
         }
@@ -212,20 +244,29 @@ enum GaugeIconRenderer {
     ) -> NSImage? {
         guard config.showBarUsage else { return nil }
 
-        let items: [(ProviderID, Double, Double?)] = config.enabledProviders.compactMap { id in
+        let items: [(ProviderID, Double, Double?, String?)] = config.enabledProviders.compactMap { id in
             guard let snap = snapshots[id],
                   let outer = snap.outerRemainingPercent ?? snap.remainingPercent else { return nil }
-            return (id, outer, snap.innerRemainingPercent)
+            return (id, outer, snap.innerRemainingPercent, snap.balanceText)
         }
         guard !items.isEmpty else { return nil }
 
-        let widths = items.map { gaugeWidth(outerPercent: $0.1, innerPercent: $0.2, style: config.gaugeStyle, size: size) }
+        let widths = items.map {
+            gaugeWidth(
+                outerPercent: $0.1,
+                innerPercent: $0.2,
+                style: config.gaugeStyle,
+                size: size,
+                balanceText: $0.3,
+                provider: $0.0
+            )
+        }
         let totalWidth = widths.reduce(0, +) + spacing * CGFloat(max(0, items.count - 1))
         let imgSize = NSSize(width: ceil(totalWidth), height: size)
 
         let img = NSImage(size: imgSize, flipped: false) { _ in
             var x: CGFloat = 0
-            for (idx, (id, outer, inner)) in items.enumerated() {
+            for (idx, (id, outer, inner, bal)) in items.enumerated() {
                 drawGauge(
                     in: NSPoint(x: x, y: 0),
                     letter: id.gaugeLetter,
@@ -234,7 +275,8 @@ enum GaugeIconRenderer {
                     style: config.gaugeStyle,
                     provider: id,
                     size: size,
-                    showCenterLetter: true
+                    showCenterLetter: true,
+                    balanceText: bal
                 )
                 x += widths[idx] + spacing
             }
@@ -276,5 +318,37 @@ enum GaugeIconRenderer {
         }
 
         return result
+    }
+}
+
+enum AppMenuBuilder {
+    static func buildMainMenu() -> NSMenu {
+        let mainMenu = NSMenu()
+
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Quit VibeClock", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+        mainMenu.addItem(appItem)
+
+        let editItem = NSMenuItem()
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        editMenu.addItem(NSMenuItem.separator())
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = editMenu
+        mainMenu.addItem(editItem)
+
+        let windowItem = NSMenuItem()
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowItem.submenu = windowMenu
+        mainMenu.addItem(windowItem)
+
+        return mainMenu
     }
 }

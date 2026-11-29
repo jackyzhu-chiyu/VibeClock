@@ -233,6 +233,147 @@ func testConvenienceServices() {
     print("PASS: testConvenienceServices")
 }
 
+func testFalAIProviderAndMigration() {
+    // 1. Key normalization & env var precedence
+    assertEqual(APIProviders.normalizeFalKey("Key abc:def"), "abc:def", "Strip 'Key ' prefix")
+    assertEqual(APIProviders.normalizeFalKey("  bearer x:y  "), "x:y", "Strip 'bearer ' prefix case-insensitively")
+    assertEqual(
+        APIProviders.normalizeFalKey("", env: ["FAL_KEY": "infer:key", "FAL_BILLING_KEY": "bill:key"]),
+        "bill:key",
+        "Prefer FAL_BILLING_KEY over FAL_KEY"
+    )
+
+    // 2. Parse /v1/models/usage?expand=summary with duplicate endpoints & fal-ai/ prefix stripping
+    let usageJSON = """
+    {
+      "has_more": false,
+      "next_cursor": null,
+      "summary": [
+        { "endpoint_id": "fal-ai/flux/dev", "unit": "image", "quantity": 4, "cost_total": 0.48 },
+        { "endpoint_id": "fal-ai/flux/dev", "unit": "image", "quantity": 2, "cost_total": 0.24 },
+        { "endpoint_id": "fal-ai/kling-video/v1.6", "unit": "video", "quantity": 1, "cost_total": 0.56 }
+      ]
+    }
+    """.data(using: .utf8)!
+    let usage = APIProviders.parseFalUsageSummary(usageJSON)!
+    assertEqual(usage.todayUnits, 7, "fal usage units summed across rows")
+    assertTrue(abs(usage.todayCostUSD - 1.28) < 0.001, "fal todayCostUSD summed to 1.28")
+    assertEqual(usage.models.count, 2, "fal duplicate endpoint rows aggregated")
+    assertEqual(usage.models[0].model, "flux/dev", "Top model sorted descending by cost and stripped fal-ai/")
+    assertEqual(usage.models[0].requests, 6, "Top model units aggregated")
+    assertEqual(usage.models[1].model, "kling-video/v1.6", "Second model stripped fal-ai/")
+
+    // 3. Parse /v1/account/billing?expand=credits & check QuotaAlertTracker trigger
+    let billingHighJSON = """
+    {
+      "username": "redagate",
+      "credits": { "current_balance": 24.5, "currency": "USD" }
+    }
+    """.data(using: .utf8)!
+    let snapZh = APIProviders.parseFalBillingResponse(billingHighJSON, usage: usage, budgetUSD: 50.0, language: .zh)!
+    assertTrue(snapZh.available, "fal billing snapshot available")
+    assertEqual(snapZh.balanceText ?? "", "$24.50", "fal balanceText formatted")
+    assertTrue(abs((snapZh.remainingPercent ?? 0) - 49.0) < 0.01, "fal remainingPercent = 24.5/50 = 49%")
+    assertEqual(snapZh.statusNote, "余额 $24.50 · 今日 -$1.28 (flux/dev +1)", "fal zh statusNote")
+
+    let snapEn = APIProviders.parseFalBillingResponse(billingHighJSON, usage: usage, budgetUSD: 50.0, language: .en)!
+    assertEqual(snapEn.statusNote, "Bal $24.50 · Today -$1.28 (flux/dev +1)", "fal en statusNote")
+
+    let billingLowJSON = """
+    {
+      "username": "redagate",
+      "credits": { "current_balance": 2.4, "currency": "USD" }
+    }
+    """.data(using: .utf8)!
+    let lowSnap = APIProviders.parseFalBillingResponse(billingLowJSON, usage: nil, budgetUSD: 20.0, language: .zh)!
+    assertEqual(lowSnap.statusNote, "余额 $2.40 (@redagate)", "fal statusNote with username fallback")
+    assertTrue((lowSnap.remainingPercent ?? 100) <= 15.0, "fal low balance <= 15% of $20 budget")
+
+    var alertCfg = AppConfig()
+    alertCfg.enabledProviders = [.falAI]
+    var alertTracker = QuotaAlertTracker()
+    let falAlerts = alertTracker.evaluate(config: alertCfg, snapshots: [.falAI: lowSnap], language: .zh)
+    assertEqual(falAlerts.count, 1, "Low alert emitted for fal.ai")
+    assertEqual(falAlerts[0].id, "low-fal_ai", "Low alert id matches fal_ai")
+
+    // 4. Backward-compatible v1.1.0 config decoding + round-trip persistence
+    let v110Data = """
+    {
+      "targetTimeZoneID": "Asia/Tokyo",
+      "language": "en",
+      "enabledProviders": ["antigravity", "codex"],
+      "deepseekAPIKey": "sk-legacy"
+    }
+    """.data(using: .utf8)!
+    let decodedV110 = try! JSONDecoder().decode(AppConfig.self, from: v110Data)
+    assertEqual(decodedV110.targetTimeZoneID, "Asia/Tokyo", "v1.1.0 timezone preserved")
+    assertEqual(decodedV110.falAPIKey, "", "v1.1.0 missing falAPIKey defaults to empty")
+    assertEqual(decodedV110.falBudgetUSD, 20.0, "v1.1.0 missing falBudgetUSD defaults to 20.0")
+
+    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("bjclock-fal-cfg-\(UUID().uuidString)")
+    let cfgURL = tmpDir.appendingPathComponent("config.json")
+    defer { try? FileManager.default.removeItem(at: tmpDir) }
+    let store = ConfigStore(customURL: cfgURL)
+    var falCfg = decodedV110
+    falCfg.falAPIKey = "test-id:test-sec"
+    falCfg.falBudgetUSD = 35.0
+    falCfg.setProvider(.falAI, enabled: true)
+    store.save(falCfg)
+    let roundTripped = store.load()
+    assertEqual(roundTripped, falCfg, "AppConfig round-trip with .falAI and falBudgetUSD")
+    print("PASS: testFalAIProviderAndMigration")
+}
+
+func testMainMenuEditShortcuts() {
+    let menu = AppMenuBuilder.buildMainMenu()
+    let editMenu = menu.items.compactMap { $0.submenu }.first { $0.title == "Edit" }
+    assertTrue(editMenu != nil, "MainMenu contains Edit submenu")
+
+    let items = editMenu?.items ?? []
+    assertTrue(items.contains { $0.keyEquivalent == "v" && $0.action == #selector(NSText.paste(_:)) }, "Edit menu supports Cmd+V paste:")
+    assertTrue(items.contains { $0.keyEquivalent == "c" && $0.action == #selector(NSText.copy(_:)) }, "Edit menu supports Cmd+C copy:")
+    assertTrue(items.contains { $0.keyEquivalent == "x" && $0.action == #selector(NSText.cut(_:)) }, "Edit menu supports Cmd+X cut:")
+    assertTrue(items.contains { $0.keyEquivalent == "a" && $0.action == #selector(NSText.selectAll(_:)) }, "Edit menu supports Cmd+A selectAll:")
+    assertTrue(items.contains { $0.keyEquivalent == "z" && $0.action == Selector(("undo:")) }, "Edit menu supports Cmd+Z undo:")
+    print("PASS: testMainMenuEditShortcuts")
+}
+
+func testBalanceLabelAndProviderURLs() {
+    assertEqual(
+        GaugeIconRenderer.labelText(outerPercent: 49, innerPercent: nil, balanceText: "$24.50", provider: .falAI),
+        "$24.50",
+        "Balance API provider shows USD balance in menu bar"
+    )
+    assertEqual(
+        GaugeIconRenderer.labelText(outerPercent: 79, innerPercent: 19, balanceText: nil, provider: .antigravity),
+        "19/79%",
+        "Dual-ring provider keeps 5h/weekly percentage label"
+    )
+    let falWidth = GaugeIconRenderer.gaugeWidth(
+        outerPercent: 49,
+        innerPercent: nil,
+        style: .concentricWithPercent,
+        size: 20,
+        balanceText: "$24.50",
+        provider: .falAI
+    )
+    assertTrue(falWidth > 20, "Balance gauge width expands to include $24.50")
+    assertTrue(ProviderID.falAI.isBalanceAPI, "fal.ai is marked as balance API")
+    assertTrue(!ProviderID.antigravity.isBalanceAPI, "antigravity is not balance API")
+    assertTrue(ProviderID.falAI.dashboardKeysURL != nil, "fal.ai dashboardKeysURL present")
+    assertTrue(ProviderID.falAI.dashboardBillingURL != nil, "fal.ai dashboardBillingURL present")
+    print("PASS: testBalanceLabelAndProviderURLs")
+}
+
+func testBudgetParsing() {
+    assertEqual(TokenFormatter.parsePositiveNumber("100", fallback: 20.0), 100.0, "Plain number parses to 100")
+    assertEqual(TokenFormatter.parsePositiveNumber(" $100 ", fallback: 20.0), 100.0, "Dollar sign and whitespace stripped")
+    assertEqual(TokenFormatter.parsePositiveNumber("1,500", fallback: 20.0), 1500.0, "Comma separator stripped")
+    assertEqual(TokenFormatter.parsePositiveNumber("0", fallback: 20.0), 20.0, "Zero returns fallback")
+    assertEqual(TokenFormatter.parsePositiveNumber("abc", fallback: 20.0), 20.0, "Invalid text returns fallback")
+    print("PASS: testBudgetParsing")
+}
+
 @main
 struct TestRunner {
     static func main() {
@@ -243,6 +384,10 @@ struct TestRunner {
         testConfigStoreRoundTrip()
         testAntigravityStatusLineCache()
         testConvenienceServices()
+        testFalAIProviderAndMigration()
+        testMainMenuEditShortcuts()
+        testBalanceLabelAndProviderURLs()
+        testBudgetParsing()
         print("ALL TESTS PASSED")
     }
 }

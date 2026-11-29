@@ -74,7 +74,7 @@ enum L10n {
         if expanded {
             return t("收起更多数据源 ▾", "Hide extra sources ▾", lang: lang)
         }
-        return t("更多数据源 (DeepSeek / OpenRouter / 中转站) ▸", "More sources (DeepSeek / OpenRouter / Relay) ▸", lang: lang)
+        return t("更多数据源 (fal.ai / DeepSeek / OpenRouter / 中转站) ▸", "More sources (fal.ai / DeepSeek / OpenRouter / Relay) ▸", lang: lang)
     }
 
     static func gaugeStyleLabel(_ lang: AppLanguage) -> String {

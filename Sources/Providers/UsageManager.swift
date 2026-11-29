@@ -168,7 +168,10 @@ final class UsageManager: ObservableObject {
     }
 
     nonisolated static func collectAll(config: AppConfig) async -> [ProviderID: UsageSnapshot] {
-        let targets = Set(config.enabledProviders).union([.antigravity, .codex, .claude])
+        var targets = Set(config.enabledProviders).union([.antigravity, .codex, .claude])
+        if !APIProviders.normalizeFalKey(config.falAPIKey).isEmpty {
+            targets.insert(.falAI)
+        }
         let useTargetDay = config.useBeijingDayBoundary
         let tzID = config.targetTimeZoneID
         let lang = config.language
@@ -193,6 +196,15 @@ final class UsageManager: ObservableObject {
                         snap = ClaudeCodeProvider().fetch(
                             useBeijingDay: useTargetDay,
                             dailyUSDBudget: config.claudeDailyUSDBudget,
+                            targetTimeZoneID: tzID,
+                            language: lang,
+                            now: now
+                        )
+                    case .falAI:
+                        snap = await APIProviders.fetchFalAI(
+                            apiKey: config.falAPIKey,
+                            budgetUSD: config.falBudgetUSD,
+                            useBeijingDay: useTargetDay,
                             targetTimeZoneID: tzID,
                             language: lang,
                             now: now

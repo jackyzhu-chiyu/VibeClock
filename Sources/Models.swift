@@ -58,6 +58,7 @@ enum ProviderID: String, Codable, CaseIterable, Identifiable, Hashable {
     case antigravity = "antigravity"
     case codex = "codex"
     case claude = "claude"
+    case falAI = "fal_ai"
     case deepseekAPI = "deepseek_api"
     case openrouterAPI = "openrouter_api"
     case customQuota = "custom_quota"
@@ -71,6 +72,7 @@ enum ProviderID: String, Codable, CaseIterable, Identifiable, Hashable {
         case .antigravity: return "Antigravity (AGY)"
         case .codex: return "Codex"
         case .claude: return "Claude"
+        case .falAI: return "fal.ai"
         case .deepseekAPI: return "DeepSeek API"
         case .openrouterAPI: return "OpenRouter"
         case .customQuota: return lang == .zh ? "自定义 / 中转站" : "Custom / Relay"
@@ -82,6 +84,7 @@ enum ProviderID: String, Codable, CaseIterable, Identifiable, Hashable {
         case .antigravity: return "AGY"
         case .codex: return "Codex"
         case .claude: return "Claude"
+        case .falAI: return "fal"
         case .deepseekAPI: return "DS"
         case .openrouterAPI: return "OR"
         case .customQuota: return "Custom"
@@ -93,9 +96,37 @@ enum ProviderID: String, Codable, CaseIterable, Identifiable, Hashable {
         case .antigravity: return "A"
         case .codex: return "X"
         case .claude: return "C"
+        case .falAI: return "F"
         case .deepseekAPI: return "D"
         case .openrouterAPI: return "R"
         case .customQuota: return "Q"
+        }
+    }
+
+    var isBalanceAPI: Bool {
+        switch self {
+        case .falAI, .deepseekAPI, .openrouterAPI:
+            return true
+        default:
+            return false
+        }
+    }
+
+    var dashboardKeysURL: URL? {
+        switch self {
+        case .falAI: return URL(string: "https://fal.ai/dashboard/keys")
+        case .deepseekAPI: return URL(string: "https://platform.deepseek.com/api_keys")
+        case .openrouterAPI: return URL(string: "https://openrouter.ai/settings/keys")
+        default: return nil
+        }
+    }
+
+    var dashboardBillingURL: URL? {
+        switch self {
+        case .falAI: return URL(string: "https://fal.ai/dashboard/billing")
+        case .deepseekAPI: return URL(string: "https://platform.deepseek.com/usage")
+        case .openrouterAPI: return URL(string: "https://openrouter.ai/activity")
+        default: return nil
         }
     }
 }
@@ -246,6 +277,8 @@ struct AppConfig: Codable, Equatable {
     var claudeDailyUSDBudget: Double = 20.0
 
     // API Credentials stored in ~/Library/Application Support/BJClockUsageBar/config.json (0600)
+    var falAPIKey: String = ""
+    var falBudgetUSD: Double = 20.0
     var deepseekAPIKey: String = ""
     var openrouterAPIKey: String = ""
     var customTrackers: [CustomModelTracker] = []
@@ -259,7 +292,7 @@ struct AppConfig: Codable, Equatable {
         case enableNotifications, enableEnvSentinel, autoCompactOnNotch
         case antigravityRemainingPercent, antigravityNote
         case codexDailyTokenBudget, claudeDailyUSDBudget
-        case deepseekAPIKey, openrouterAPIKey, customTrackers
+        case falAPIKey, falBudgetUSD, deepseekAPIKey, openrouterAPIKey, customTrackers
     }
 
     init(from decoder: Decoder) throws {
@@ -282,6 +315,8 @@ struct AppConfig: Codable, Equatable {
         antigravityNote = (try? c.decode(String.self, forKey: .antigravityNote)) ?? "无公开本地接口，支持滑块快速校准"
         codexDailyTokenBudget = (try? c.decode(Int64.self, forKey: .codexDailyTokenBudget)) ?? 1_000_000
         claudeDailyUSDBudget = (try? c.decode(Double.self, forKey: .claudeDailyUSDBudget)) ?? 20.0
+        falAPIKey = (try? c.decode(String.self, forKey: .falAPIKey)) ?? ""
+        falBudgetUSD = (try? c.decode(Double.self, forKey: .falBudgetUSD)) ?? 20.0
         deepseekAPIKey = (try? c.decode(String.self, forKey: .deepseekAPIKey)) ?? ""
         openrouterAPIKey = (try? c.decode(String.self, forKey: .openrouterAPIKey)) ?? ""
         customTrackers = (try? c.decode([CustomModelTracker].self, forKey: .customTrackers)) ?? []
@@ -357,6 +392,17 @@ enum TokenFormatter {
         } else {
             return String(format: "$%.2f", amount)
         }
+    }
+
+    static func parsePositiveNumber(_ raw: String, fallback: Double, minValue: Double = 1.0) -> Double {
+        let cleaned = raw
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "$", with: "")
+            .replacingOccurrences(of: "¥", with: "")
+            .replacingOccurrences(of: ",", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let value = Double(cleaned), value > 0 else { return fallback }
+        return max(minValue, value)
     }
 
     static func formatResetCountdown(until resetDate: Date?, now: Date = Date(), language: AppLanguage = .zh) -> String? {

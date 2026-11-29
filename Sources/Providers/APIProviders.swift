@@ -8,6 +8,269 @@ enum APIProviders {
         return URLSession(configuration: cfg)
     }()
 
+    private static func emptySnapshot(provider: ProviderID, note: String, now: Date) -> UsageSnapshot {
+        UsageSnapshot(
+            provider: provider,
+            available: false,
+            statusNote: note,
+            todayInputTokens: 0,
+            todayOutputTokens: 0,
+            todayCacheTokens: 0,
+            todayCostUSD: nil,
+            todayRequests: 0,
+            balanceText: nil,
+            remainingPercent: nil,
+            outerRemainingPercent: nil,
+            innerRemainingPercent: nil,
+            quotaWindows: [],
+            models: [],
+            updatedAt: now
+        )
+    }
+
+    // MARK: - fal.ai Platform API (BILLING / READONLY Key)
+
+    struct FalUsageSummaryResult: Sendable {
+        let todayCostUSD: Double
+        let todayUnits: Int
+        let models: [ModelBreakdown]
+    }
+
+    /// Normalizes a fal.ai key from UI input or env vars and strips any accidental auth scheme prefix.
+    static func normalizeFalKey(_ raw: String, env: [String: String] = ProcessInfo.processInfo.environment) -> String {
+        var candidate = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if candidate.isEmpty {
+            candidate = (env["FAL_BILLING_KEY"] ?? env["FAL_ADMIN_KEY"] ?? env["FAL_KEY"] ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let lower = candidate.lowercased()
+        if lower.hasPrefix("key ") {
+            candidate = String(candidate.dropFirst(4))
+        } else if lower.hasPrefix("bearer ") {
+            candidate = String(candidate.dropFirst(7))
+        }
+        return candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Parses `/v1/models/usage?expand=summary` rows, aggregating multiple discount/price entries per endpoint.
+    static func parseFalUsageSummary(_ data: Data) -> FalUsageSummaryResult? {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let summary = obj["summary"] as? [[String: Any]] else {
+            return nil
+        }
+
+        var costByModel: [String: Double] = [:]
+        var qtyByModel: [String: Double] = [:]
+        var totalCost = 0.0
+        var totalUnits = 0.0
+
+        for row in summary {
+            guard let rawEndpoint = row["endpoint_id"] as? String, !rawEndpoint.isEmpty else { continue }
+            let modelName = rawEndpoint.hasPrefix("fal-ai/") ? String(rawEndpoint.dropFirst(7)) : rawEndpoint
+            let cost = (row["cost_total"] as? NSNumber)?.doubleValue
+                ?? (row["cost"] as? NSNumber)?.doubleValue
+                ?? 0.0
+            let qty = (row["quantity"] as? NSNumber)?.doubleValue ?? 0.0
+
+            costByModel[modelName, default: 0] += cost
+            qtyByModel[modelName, default: 0] += qty
+            totalCost += cost
+            totalUnits += qty
+        }
+
+        let models = costByModel.map { (name, cost) -> ModelBreakdown in
+            let qty = qtyByModel[name] ?? 0
+            return ModelBreakdown(
+                model: name,
+                inputTokens: 0,
+                outputTokens: 0,
+                cacheReadTokens: 0,
+                cacheWriteTokens: 0,
+                costUSD: cost,
+                requests: Int(qty.rounded())
+            )
+        }.sorted {
+            if $0.costUSD != $1.costUSD { return $0.costUSD > $1.costUSD }
+            return $0.model < $1.model
+        }
+
+        return FalUsageSummaryResult(
+            todayCostUSD: totalCost,
+            todayUnits: Int(totalUnits.rounded()),
+            models: models
+        )
+    }
+
+    /// Parses `/v1/account/billing?expand=credits` and optionally combines today's model spend summary.
+    static func parseFalBillingResponse(
+        _ data: Data,
+        usage: FalUsageSummaryResult? = nil,
+        budgetUSD: Double = 20.0,
+        language: AppLanguage = .zh,
+        now: Date = Date()
+    ) -> UsageSnapshot? {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let credits = obj["credits"] as? [String: Any] else {
+            return nil
+        }
+
+        let balance: Double?
+        if let num = credits["current_balance"] as? NSNumber {
+            balance = num.doubleValue
+        } else if let str = credits["current_balance"] as? String {
+            balance = Double(str)
+        } else {
+            balance = nil
+        }
+        guard let balance else { return nil }
+
+        let currency = ((credits["currency"] as? String) ?? "USD").uppercased()
+        let symbol = currency == "CNY" ? "¥" : "$"
+        let safeBudget = max(1.0, budgetUSD)
+        let pct = balance <= 0 ? 0.0 : min(100.0, max(1.0, (balance / safeBudget) * 100.0))
+
+        let balText = balance >= 100
+            ? String(format: "%@%.0f", symbol, balance)
+            : String(format: "%@%.2f", symbol, balance)
+
+        let username = (obj["username"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let statusNote: String
+        if let usage {
+            if usage.todayCostUSD > 0.0001 {
+                let spendStr = String(format: "%@%.2f", symbol, usage.todayCostUSD)
+                let modelHint: String
+                if let top = usage.models.first {
+                    modelHint = usage.models.count > 1
+                        ? " (\(top.model) +\(usage.models.count - 1))"
+                        : " (\(top.model))"
+                } else {
+                    modelHint = ""
+                }
+                statusNote = language == .zh
+                    ? "余额 \(balText) · 今日 -\(spendStr)\(modelHint)"
+                    : "Bal \(balText) · Today -\(spendStr)\(modelHint)"
+            } else {
+                statusNote = language == .zh
+                    ? "余额 \(balText) · 今日 \(symbol)0.00"
+                    : "Bal \(balText) · Today \(symbol)0.00"
+            }
+        } else if !username.isEmpty {
+            statusNote = language == .zh
+                ? "余额 \(balText) (@\(username))"
+                : "Bal \(balText) (@\(username))"
+        } else {
+            statusNote = language == .zh
+                ? "余额 \(balText)"
+                : "Bal \(balText)"
+        }
+
+        return UsageSnapshot(
+            provider: .falAI,
+            available: true,
+            statusNote: statusNote,
+            todayInputTokens: 0,
+            todayOutputTokens: 0,
+            todayCacheTokens: 0,
+            todayCostUSD: usage?.todayCostUSD,
+            todayRequests: usage?.todayUnits ?? 0,
+            balanceText: balText,
+            remainingPercent: pct,
+            outerRemainingPercent: pct,
+            innerRemainingPercent: nil,
+            quotaWindows: [],
+            models: usage?.models ?? [],
+            updatedAt: now
+        )
+    }
+
+    static func fetchFalAI(
+        apiKey: String,
+        budgetUSD: Double,
+        useBeijingDay: Bool,
+        targetTimeZoneID: String,
+        language: AppLanguage = .zh,
+        now: Date = Date()
+    ) async -> UsageSnapshot {
+        let cleanKey = normalizeFalKey(apiKey)
+        guard !cleanKey.isEmpty else {
+            return emptySnapshot(
+                provider: .falAI,
+                note: L10n.t("请在设置填写 fal.ai BILLING Key", "Enter fal.ai BILLING Key in Settings", lang: language),
+                now: now
+            )
+        }
+
+        var billingReq = URLRequest(url: URL(string: "https://api.fal.ai/v1/account/billing?expand=credits")!)
+        billingReq.setValue("Key \(cleanKey)", forHTTPHeaderField: "Authorization")
+        billingReq.setValue("application/json", forHTTPHeaderField: "Accept")
+
+        let billingData: Data
+        do {
+            let (data, resp) = try await session.data(for: billingReq)
+            if let http = resp as? HTTPURLResponse, http.statusCode != 200 {
+                switch http.statusCode {
+                case 401:
+                    return emptySnapshot(
+                        provider: .falAI,
+                        note: L10n.t("fal.ai Key 无效或已失效 (401)", "Invalid fal.ai Key (401)", lang: language),
+                        now: now
+                    )
+                case 403:
+                    return emptySnapshot(
+                        provider: .falAI,
+                        note: L10n.t("需 BILLING/READONLY 权限 Key (普通推理 Key 返回 403)", "Needs BILLING/READONLY key (inference key got 403)", lang: language),
+                        now: now
+                    )
+                default:
+                    return emptySnapshot(provider: .falAI, note: "fal.ai HTTP \(http.statusCode)", now: now)
+                }
+            }
+            billingData = data
+        } catch {
+            return emptySnapshot(
+                provider: .falAI,
+                note: L10n.t("fal.ai 请求失败: \(error.localizedDescription)", "fal.ai error: \(error.localizedDescription)", lang: language),
+                now: now
+            )
+        }
+
+        // Best-effort fetch of today's spend summary; READONLY keys may get 403 here, so degrade gracefully.
+        var usageSummary: FalUsageSummaryResult? = nil
+        let startDate = BeijingClock.startOfToday(date: now, useBeijingDay: useBeijingDay, timeZoneID: targetTimeZoneID)
+        let iso = ISO8601DateFormatter()
+        iso.timeZone = TimeZone(secondsFromGMT: 0)
+        var comps = URLComponents(string: "https://api.fal.ai/v1/models/usage")!
+        comps.queryItems = [
+            URLQueryItem(name: "expand", value: "summary"),
+            URLQueryItem(name: "start", value: iso.string(from: startDate)),
+            URLQueryItem(name: "limit", value: "50")
+        ]
+        if let usageURL = comps.url {
+            var usageReq = URLRequest(url: usageURL)
+            usageReq.setValue("Key \(cleanKey)", forHTTPHeaderField: "Authorization")
+            usageReq.setValue("application/json", forHTTPHeaderField: "Accept")
+            if let (uData, uResp) = try? await session.data(for: usageReq),
+               let uHttp = uResp as? HTTPURLResponse, uHttp.statusCode == 200 {
+                usageSummary = parseFalUsageSummary(uData)
+            }
+        }
+
+        guard let snapshot = parseFalBillingResponse(
+            billingData,
+            usage: usageSummary,
+            budgetUSD: budgetUSD,
+            language: language,
+            now: now
+        ) else {
+            return emptySnapshot(
+                provider: .falAI,
+                note: L10n.t("fal.ai 账单响应解析失败", "fal.ai billing parse error", lang: language),
+                now: now
+            )
+        }
+        return snapshot
+    }
+
     static func parseDeepSeekResponse(_ data: Data, now: Date = Date()) -> UsageSnapshot {
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let infos = obj["balance_infos"] as? [[String: Any]] else {

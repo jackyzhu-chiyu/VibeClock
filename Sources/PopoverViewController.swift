@@ -59,6 +59,12 @@ final class PopoverViewController: NSViewController {
     private var providerGaugeViews: [ProviderID: NSImageView] = [:]
     private var providerPctLabels: [ProviderID: NSTextField] = [:]
     private var providerDetailLabels: [ProviderID: NSTextField] = [:]
+    private var providerDetailRows: [ProviderID: NSView] = [:]
+    private var providerDetailButtons: [ProviderID: NSButton] = [:]
+    private var providerActionRows: [ProviderID: NSView] = [:]
+    private var providerPasteButtons: [ProviderID: NSButton] = [:]
+    private var providerGetKeyButtons: [ProviderID: NSButton] = [:]
+    private var providerBreakdownStacks: [ProviderID: NSStackView] = [:]
     private var providerBars: [ProviderID: ProgressBarView] = [:]
 
     private var providerInnerRows: [ProviderID: NSView] = [:]
@@ -67,8 +73,9 @@ final class PopoverViewController: NSViewController {
     private var providerInnerLegendLabels: [ProviderID: NSTextField] = [:]
 
     private let extraStack = NSStackView()
-    private let extraToggleBtn = NSButton(title: "", target: nil, action: nil)
-    private var showExtras = false
+    private let addSourceBtn = NSButton(title: "", target: nil, action: nil)
+    private var revealedExtras = Set<ProviderID>()
+    private var expandedDetails = Set<ProviderID>()
 
     private let agySlider = NSSlider(value: 100, minValue: 0, maxValue: 100, target: nil, action: nil)
     private var agyCalRow: NSView?
@@ -77,21 +84,13 @@ final class PopoverViewController: NSViewController {
     private let agyPoolSeg = NSSegmentedControl(labels: ["最低瓶颈", "Gemini", "3P/Claude"], trackingMode: .selectOne, target: nil, action: nil)
     private let agySyncBtn = NSButton(title: "", target: nil, action: nil)
 
-    private let styleLbl = NSTextField(labelWithString: "")
-    private let gaugeStyleSeg = NSSegmentedControl(labels: ["同心双环", "同心环+%", "实心圆盘"], trackingMode: .selectOne, target: nil, action: nil)
-    private let prefixCheck = NSButton(checkboxWithTitle: "", target: nil, action: nil)
-    private let secondsCheck = NSButton(checkboxWithTitle: "", target: nil, action: nil)
-    private let showGaugesCheck = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let langToggleBtn = NSButton(title: "EN", target: nil, action: nil)
-
-    private let sysClockBtn = NSButton(title: "", target: nil, action: nil)
     private let feedbackBtn = NSButton(title: "", target: nil, action: nil)
-    private let starBtn = NSButton(title: "★", target: nil, action: nil)
     private let moreBtn = NSButton(title: "", target: nil, action: nil)
     private let quitBtn = NSButton(title: "", target: nil, action: nil)
 
     private let coreProviders: [ProviderID] = [.antigravity, .codex, .claude]
-    private let extraProviders: [ProviderID] = [.deepseekAPI, .openrouterAPI, .customQuota]
+    private let extraProviders: [ProviderID] = [.falAI, .deepseekAPI, .openrouterAPI, .customQuota]
 
     init(
         manager: UsageManager,
@@ -111,7 +110,7 @@ final class PopoverViewController: NSViewController {
     }
 
     override func loadView() {
-        let visual = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: popoverWidth, height: 520))
+        let visual = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: popoverWidth, height: 420))
         visual.material = .popover
         visual.blendingMode = .behindWindow
         visual.state = .active
@@ -165,14 +164,6 @@ final class PopoverViewController: NSViewController {
             }
         }
 
-        extraToggleBtn.bezelStyle = .inline
-        extraToggleBtn.isBordered = false
-        extraToggleBtn.font = NSFont.systemFont(ofSize: 11, weight: .medium)
-        extraToggleBtn.contentTintColor = .secondaryLabelColor
-        extraToggleBtn.target = self
-        extraToggleBtn.action = #selector(toggleExtrasClicked)
-        mainStack.addArrangedSubview(extraToggleBtn)
-
         extraStack.orientation = .vertical
         extraStack.alignment = .leading
         extraStack.spacing = 8
@@ -181,118 +172,59 @@ final class PopoverViewController: NSViewController {
                 extraStack.addArrangedSubview(buildProviderCard(id: id, tag: idx))
             }
         }
-        extraStack.isHidden = !showExtras
         mainStack.addArrangedSubview(extraStack)
 
-        mainStack.addArrangedSubview(makeSeparator())
-
-        // Quick Style & Clock Controls
-        let styleRow = NSView()
-        styleRow.translatesAutoresizingMaskIntoConstraints = false
-        styleLbl.font = NSFont.systemFont(ofSize: 11, weight: .medium)
-        styleLbl.textColor = .secondaryLabelColor
-        styleLbl.translatesAutoresizingMaskIntoConstraints = false
-
-        gaugeStyleSeg.controlSize = .small
-        gaugeStyleSeg.target = self
-        gaugeStyleSeg.action = #selector(gaugeStyleChanged)
-        gaugeStyleSeg.translatesAutoresizingMaskIntoConstraints = false
-
-        styleRow.addSubview(styleLbl)
-        styleRow.addSubview(gaugeStyleSeg)
-        NSLayoutConstraint.activate([
-            styleRow.widthAnchor.constraint(equalToConstant: contentWidth),
-            styleRow.heightAnchor.constraint(equalToConstant: 24),
-            styleLbl.leadingAnchor.constraint(equalTo: styleRow.leadingAnchor),
-            styleLbl.centerYAnchor.constraint(equalTo: styleRow.centerYAnchor),
-            gaugeStyleSeg.trailingAnchor.constraint(equalTo: styleRow.trailingAnchor),
-            gaugeStyleSeg.centerYAnchor.constraint(equalTo: styleRow.centerYAnchor)
-        ])
-        mainStack.addArrangedSubview(styleRow)
-
-        let togglesRow = NSView()
-        togglesRow.translatesAutoresizingMaskIntoConstraints = false
-
-        let leftChecks = NSStackView(views: [showGaugesCheck, prefixCheck, secondsCheck])
-        leftChecks.orientation = .horizontal
-        leftChecks.alignment = .centerY
-        leftChecks.spacing = 12
-        leftChecks.translatesAutoresizingMaskIntoConstraints = false
-        [showGaugesCheck, prefixCheck, secondsCheck].forEach {
-            $0.controlSize = .small
-            $0.target = self
-        }
-        showGaugesCheck.action = #selector(toggleShowGauges)
-        prefixCheck.action = #selector(togglePrefix)
-        secondsCheck.action = #selector(toggleSeconds)
-
-        langToggleBtn.controlSize = .mini
-        langToggleBtn.bezelStyle = .rounded
-        langToggleBtn.target = self
-        langToggleBtn.action = #selector(toggleLanguageClicked)
-        langToggleBtn.translatesAutoresizingMaskIntoConstraints = false
-
-        togglesRow.addSubview(leftChecks)
-        togglesRow.addSubview(langToggleBtn)
-        NSLayoutConstraint.activate([
-            togglesRow.widthAnchor.constraint(equalToConstant: contentWidth),
-            togglesRow.heightAnchor.constraint(equalToConstant: 20),
-            leftChecks.leadingAnchor.constraint(equalTo: togglesRow.leadingAnchor),
-            leftChecks.centerYAnchor.constraint(equalTo: togglesRow.centerYAnchor),
-            langToggleBtn.trailingAnchor.constraint(equalTo: togglesRow.trailingAnchor),
-            langToggleBtn.centerYAnchor.constraint(equalTo: togglesRow.centerYAnchor)
-        ])
-        mainStack.addArrangedSubview(togglesRow)
+        addSourceBtn.bezelStyle = .rounded
+        addSourceBtn.controlSize = .small
+        addSourceBtn.font = NSFont.systemFont(ofSize: 11, weight: .medium)
+        addSourceBtn.target = self
+        addSourceBtn.action = #selector(addSourceClicked(_:))
+        mainStack.addArrangedSubview(addSourceBtn)
 
         mainStack.addArrangedSubview(makeSeparator())
 
-        // Footer Actions
+        // Sleek Dashboard Footer Actions
         let footerRow = NSView()
         footerRow.translatesAutoresizingMaskIntoConstraints = false
 
-        sysClockBtn.target = self
-        sysClockBtn.action = #selector(sysClockClicked)
-        sysClockBtn.controlSize = .small
-        sysClockBtn.translatesAutoresizingMaskIntoConstraints = false
-
-        feedbackBtn.target = self
-        feedbackBtn.action = #selector(feedbackClicked)
-        feedbackBtn.controlSize = .small
-        feedbackBtn.translatesAutoresizingMaskIntoConstraints = false
-
-        starBtn.target = self
-        starBtn.action = #selector(starGitHubClicked)
-        starBtn.controlSize = .small
-        starBtn.toolTip = "Star VibeClock on GitHub"
-        starBtn.translatesAutoresizingMaskIntoConstraints = false
-
+        moreBtn.bezelStyle = .rounded
         moreBtn.target = self
         moreBtn.action = #selector(prefsClicked)
         moreBtn.controlSize = .small
         moreBtn.translatesAutoresizingMaskIntoConstraints = false
 
+        langToggleBtn.controlSize = .small
+        langToggleBtn.bezelStyle = .rounded
+        langToggleBtn.target = self
+        langToggleBtn.action = #selector(toggleLanguageClicked)
+        langToggleBtn.translatesAutoresizingMaskIntoConstraints = false
+
+        feedbackBtn.bezelStyle = .rounded
+        feedbackBtn.target = self
+        feedbackBtn.action = #selector(feedbackClicked)
+        feedbackBtn.controlSize = .small
+        feedbackBtn.translatesAutoresizingMaskIntoConstraints = false
+
+        quitBtn.bezelStyle = .rounded
         quitBtn.target = self
         quitBtn.action = #selector(quitClicked)
         quitBtn.controlSize = .small
         quitBtn.translatesAutoresizingMaskIntoConstraints = false
 
-        footerRow.addSubview(sysClockBtn)
-        footerRow.addSubview(feedbackBtn)
-        footerRow.addSubview(starBtn)
         footerRow.addSubview(moreBtn)
+        footerRow.addSubview(langToggleBtn)
+        footerRow.addSubview(feedbackBtn)
         footerRow.addSubview(quitBtn)
         NSLayoutConstraint.activate([
             footerRow.widthAnchor.constraint(equalToConstant: contentWidth),
             footerRow.heightAnchor.constraint(equalToConstant: 24),
-            sysClockBtn.leadingAnchor.constraint(equalTo: footerRow.leadingAnchor),
-            sysClockBtn.centerYAnchor.constraint(equalTo: footerRow.centerYAnchor),
+            moreBtn.leadingAnchor.constraint(equalTo: footerRow.leadingAnchor),
+            moreBtn.centerYAnchor.constraint(equalTo: footerRow.centerYAnchor),
+            langToggleBtn.leadingAnchor.constraint(equalTo: moreBtn.trailingAnchor, constant: 6),
+            langToggleBtn.centerYAnchor.constraint(equalTo: footerRow.centerYAnchor),
             quitBtn.trailingAnchor.constraint(equalTo: footerRow.trailingAnchor),
             quitBtn.centerYAnchor.constraint(equalTo: footerRow.centerYAnchor),
-            moreBtn.trailingAnchor.constraint(equalTo: quitBtn.leadingAnchor, constant: -5),
-            moreBtn.centerYAnchor.constraint(equalTo: footerRow.centerYAnchor),
-            starBtn.trailingAnchor.constraint(equalTo: moreBtn.leadingAnchor, constant: -5),
-            starBtn.centerYAnchor.constraint(equalTo: footerRow.centerYAnchor),
-            feedbackBtn.trailingAnchor.constraint(equalTo: starBtn.leadingAnchor, constant: -5),
+            feedbackBtn.trailingAnchor.constraint(equalTo: quitBtn.leadingAnchor, constant: -6),
             feedbackBtn.centerYAnchor.constraint(equalTo: footerRow.centerYAnchor)
         ])
         mainStack.addArrangedSubview(footerRow)
@@ -527,15 +459,84 @@ final class PopoverViewController: NSViewController {
         innerContainer.addArrangedSubview(innerBar)
         vStack.addArrangedSubview(innerContainer)
 
+        let detailRow = NSView()
+        detailRow.translatesAutoresizingMaskIntoConstraints = false
+        providerDetailRows[id] = detailRow
+
         let detailLabel = NSTextField(labelWithString: "")
         detailLabel.font = NSFont.systemFont(ofSize: 10.5)
         detailLabel.textColor = .tertiaryLabelColor
         detailLabel.lineBreakMode = .byTruncatingTail
         detailLabel.maximumNumberOfLines = 1
+        detailLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         detailLabel.translatesAutoresizingMaskIntoConstraints = false
-        detailLabel.widthAnchor.constraint(equalToConstant: innerWidth).isActive = true
         providerDetailLabels[id] = detailLabel
-        vStack.addArrangedSubview(detailLabel)
+
+        let detailBtn = NSButton(title: "明细 ▸", target: self, action: #selector(toggleDetailsClicked(_:)))
+        detailBtn.tag = tag
+        detailBtn.bezelStyle = .inline
+        detailBtn.isBordered = false
+        detailBtn.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
+        detailBtn.contentTintColor = .secondaryLabelColor
+        detailBtn.setContentHuggingPriority(.required, for: .horizontal)
+        detailBtn.translatesAutoresizingMaskIntoConstraints = false
+        detailBtn.isHidden = true
+        providerDetailButtons[id] = detailBtn
+
+        detailRow.addSubview(detailLabel)
+        detailRow.addSubview(detailBtn)
+        NSLayoutConstraint.activate([
+            detailRow.widthAnchor.constraint(equalToConstant: innerWidth),
+            detailRow.heightAnchor.constraint(equalToConstant: 16),
+            detailLabel.leadingAnchor.constraint(equalTo: detailRow.leadingAnchor),
+            detailLabel.centerYAnchor.constraint(equalTo: detailRow.centerYAnchor),
+            detailBtn.trailingAnchor.constraint(equalTo: detailRow.trailingAnchor),
+            detailBtn.centerYAnchor.constraint(equalTo: detailRow.centerYAnchor),
+            detailLabel.trailingAnchor.constraint(lessThanOrEqualTo: detailBtn.leadingAnchor, constant: -6)
+        ])
+        vStack.addArrangedSubview(detailRow)
+
+        if id.isBalanceAPI {
+            let actionRow = NSView()
+            actionRow.translatesAutoresizingMaskIntoConstraints = false
+            providerActionRows[id] = actionRow
+
+            let pasteBtn = NSButton(title: "📋 粘贴 Key", target: self, action: #selector(pasteInlineKeyClicked(_:)))
+            pasteBtn.tag = tag
+            pasteBtn.controlSize = .mini
+            pasteBtn.bezelStyle = .rounded
+            pasteBtn.translatesAutoresizingMaskIntoConstraints = false
+            providerPasteButtons[id] = pasteBtn
+
+            let getKeyBtn = NSButton(title: "获取 Key ↗", target: self, action: #selector(openProviderKeysClicked(_:)))
+            getKeyBtn.tag = tag
+            getKeyBtn.controlSize = .mini
+            getKeyBtn.bezelStyle = .rounded
+            getKeyBtn.translatesAutoresizingMaskIntoConstraints = false
+            providerGetKeyButtons[id] = getKeyBtn
+
+            actionRow.addSubview(pasteBtn)
+            actionRow.addSubview(getKeyBtn)
+            NSLayoutConstraint.activate([
+                actionRow.widthAnchor.constraint(equalToConstant: innerWidth),
+                actionRow.heightAnchor.constraint(equalToConstant: 22),
+                pasteBtn.leadingAnchor.constraint(equalTo: actionRow.leadingAnchor),
+                pasteBtn.centerYAnchor.constraint(equalTo: actionRow.centerYAnchor),
+                getKeyBtn.leadingAnchor.constraint(equalTo: pasteBtn.trailingAnchor, constant: 6),
+                getKeyBtn.centerYAnchor.constraint(equalTo: actionRow.centerYAnchor)
+            ])
+            vStack.addArrangedSubview(actionRow)
+        }
+
+        let breakdownStack = NSStackView()
+        breakdownStack.orientation = .vertical
+        breakdownStack.alignment = .leading
+        breakdownStack.spacing = 3
+        breakdownStack.translatesAutoresizingMaskIntoConstraints = false
+        breakdownStack.widthAnchor.constraint(equalToConstant: innerWidth).isActive = true
+        breakdownStack.isHidden = true
+        providerBreakdownStacks[id] = breakdownStack
+        vStack.addArrangedSubview(breakdownStack)
 
         if id == .antigravity {
             let calRow = NSView()
@@ -706,25 +707,34 @@ final class PopoverViewController: NSViewController {
         envSentinelBtn.isHidden = !manager.config.enableEnvSentinel
     }
 
+    private func isExtraVisible(_ id: ProviderID, cfg: AppConfig) -> Bool {
+        if cfg.isProviderEnabled(id) || revealedExtras.contains(id) {
+            return true
+        }
+        switch id {
+        case .falAI:
+            return !APIProviders.normalizeFalKey(cfg.falAPIKey).isEmpty
+        case .deepseekAPI:
+            return !cfg.deepseekAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .openrouterAPI:
+            return !cfg.openrouterAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .customQuota:
+            return !cfg.customTrackers.isEmpty
+        default:
+            return true
+        }
+    }
+
     private func syncAll() {
         let cfg = manager.config
         let lang = cfg.language
 
         listTitle.stringValue = L10n.popSectionTitle(lang)
-        extraToggleBtn.title = L10n.moreSources(showExtras, lang: lang)
-        styleLbl.stringValue = L10n.gaugeStyleLabel(lang)
-        showGaugesCheck.title = L10n.showGaugesLabel(lang)
-        prefixCheck.title = L10n.prefixLabel(lang)
-        secondsCheck.title = L10n.secondsLabel(lang)
+        addSourceBtn.title = L10n.t("+ 添加数据源 ▾", "+ Add Source ▾", lang: lang)
         langToggleBtn.title = lang.toggleBadge
-        sysClockBtn.title = L10n.shrinkSystemClock(lang)
         feedbackBtn.title = L10n.feedbackButton(lang)
         moreBtn.title = L10n.settingsButton(lang)
         quitBtn.title = L10n.quitButton(lang)
-
-        gaugeStyleSeg.setLabel(L10n.t("同心双环", "Rings", lang: lang), forSegment: 0)
-        gaugeStyleSeg.setLabel(L10n.t("同心环+%", "Rings+%", lang: lang), forSegment: 1)
-        gaugeStyleSeg.setLabel(L10n.t("实心圆盘", "Pie", lang: lang), forSegment: 2)
 
         agyPoolSeg.setLabel(AgyPoolFilter.bottleneck.displayName(lang), forSegment: 0)
         agyPoolSeg.setLabel(AgyPoolFilter.gemini.displayName(lang), forSegment: 1)
@@ -746,13 +756,6 @@ final class PopoverViewController: NSViewController {
             agyPoolSeg.selectedSegment = pIdx
         }
 
-        if let idx = GaugeStyle.allCases.firstIndex(of: cfg.gaugeStyle) {
-            gaugeStyleSeg.selectedSegment = idx
-        }
-        showGaugesCheck.state = cfg.showBarUsage ? .on : .off
-        prefixCheck.state = cfg.showBeijingPrefix ? .on : .off
-        secondsCheck.state = (cfg.clockFormat == .hms) ? .on : .off
-
         updateClockLabels()
         syncEnvStatus()
         syncSnapshots()
@@ -763,6 +766,7 @@ final class PopoverViewController: NSViewController {
         let lang = cfg.language
         let cardGaugeStyle: GaugeStyle = (cfg.gaugeStyle == .pieDisc) ? .pieDisc : .concentric
         let now = Date()
+        let innerWidth = contentWidth - 20
 
         if let advice = SmartAgentAdvisor.advise(config: cfg, snapshots: manager.snapshots, language: lang) {
             advisorBox.isHidden = false
@@ -770,6 +774,15 @@ final class PopoverViewController: NSViewController {
         } else {
             advisorBox.isHidden = true
         }
+
+        var anyExtraVisible = false
+        for id in extraProviders {
+            let vis = isExtraVisible(id, cfg: cfg)
+            cardBoxes[id]?.isHidden = !vis
+            if vis { anyExtraVisible = true }
+        }
+        extraStack.isHidden = !anyExtraVisible
+        addSourceBtn.isHidden = extraProviders.allSatisfy { isExtraVisible($0, cfg: cfg) }
 
         for id in ProviderID.allCases {
             let snap = manager.snapshots[id]
@@ -788,7 +801,11 @@ final class PopoverViewController: NSViewController {
                         : "5h \(Int(innerPct.rounded()))% · Wk \(Int(outerPct.rounded()))%"
                     providerPctLabels[id]?.textColor = GaugeIconRenderer.colorForRemaining(min(innerPct, outerPct), provider: id, isInner: innerPct <= outerPct)
                 } else {
-                    providerPctLabels[id]?.stringValue = L10n.remaining(Int(outerPct.rounded()), lang: lang)
+                    if let bal = snap?.balanceText, !bal.isEmpty, id.isBalanceAPI {
+                        providerPctLabels[id]?.stringValue = "\(bal) · \(L10n.remaining(Int(outerPct.rounded()), lang: lang))"
+                    } else {
+                        providerPctLabels[id]?.stringValue = L10n.remaining(Int(outerPct.rounded()), lang: lang)
+                    }
                     providerPctLabels[id]?.textColor = outerColor
                 }
 
@@ -833,12 +850,92 @@ final class PopoverViewController: NSViewController {
                 providerInnerBars[id]?.progress = innerPct / 100.0
                 providerInnerBars[id]?.barColor = innerColor
 
-                providerDetailLabels[id]?.isHidden = true
+                providerDetailRows[id]?.isHidden = true
             } else {
                 providerOuterLegendLabels[id]?.isHidden = true
                 providerInnerRows[id]?.isHidden = true
-                providerDetailLabels[id]?.isHidden = false
+                providerDetailRows[id]?.isHidden = false
                 providerDetailLabels[id]?.stringValue = snap?.statusNote ?? L10n.t("等待读取...", "Loading...", lang: lang)
+            }
+
+            let hasDetails = !(snap?.models.isEmpty ?? true) || id.dashboardBillingURL != nil
+            providerDetailButtons[id]?.isHidden = !hasDetails
+            providerDetailButtons[id]?.title = expandedDetails.contains(id)
+                ? L10n.t("收起 ▾", "Hide ▾", lang: lang)
+                : L10n.t("明细 ▸", "Details ▸", lang: lang)
+
+            if let actionRow = providerActionRows[id] {
+                actionRow.isHidden = (snap?.available == true)
+                providerPasteButtons[id]?.title = L10n.t("📋 粘贴 Key", "📋 Paste Key", lang: lang)
+                providerGetKeyButtons[id]?.title = L10n.t("获取 Key ↗", "Get Key ↗", lang: lang)
+            }
+
+            if let bStack = providerBreakdownStacks[id] {
+                bStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+                if expandedDetails.contains(id) && isExtraVisible(id, cfg: cfg) || (expandedDetails.contains(id) && coreProviders.contains(id)) {
+                    bStack.isHidden = false
+                    let models = Array((snap?.models ?? []).prefix(5))
+                    if models.isEmpty {
+                        let emptyLbl = NSTextField(labelWithString: L10n.t("今日暂无模型调用记录", "No model spend recorded today", lang: lang))
+                        emptyLbl.font = NSFont.systemFont(ofSize: 10)
+                        emptyLbl.textColor = .tertiaryLabelColor
+                        bStack.addArrangedSubview(emptyLbl)
+                    } else {
+                        for m in models {
+                            let row = NSView()
+                            row.translatesAutoresizingMaskIntoConstraints = false
+                            let left = NSTextField(labelWithString: m.model)
+                            left.font = NSFont.systemFont(ofSize: 10)
+                            left.textColor = .secondaryLabelColor
+                            left.lineBreakMode = .byTruncatingMiddle
+                            left.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+                            left.translatesAutoresizingMaskIntoConstraints = false
+
+                            let rightText: String
+                            if m.costUSD > 0.0001 {
+                                let costStr = String(format: "$%.2f", m.costUSD)
+                                rightText = m.requests > 0 ? "\(costStr) · \(m.requests)" : costStr
+                            } else {
+                                rightText = TokenFormatter.compactTokens(m.totalTokens)
+                            }
+                            let right = NSTextField(labelWithString: rightText)
+                            right.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium)
+                            right.textColor = .labelColor
+                            right.alignment = .right
+                            right.setContentHuggingPriority(.required, for: .horizontal)
+                            right.translatesAutoresizingMaskIntoConstraints = false
+
+                            row.addSubview(left)
+                            row.addSubview(right)
+                            NSLayoutConstraint.activate([
+                                row.widthAnchor.constraint(equalToConstant: innerWidth),
+                                row.heightAnchor.constraint(equalToConstant: 14),
+                                left.leadingAnchor.constraint(equalTo: row.leadingAnchor),
+                                left.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+                                right.trailingAnchor.constraint(equalTo: row.trailingAnchor),
+                                right.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+                                left.trailingAnchor.constraint(lessThanOrEqualTo: right.leadingAnchor, constant: -8)
+                            ])
+                            bStack.addArrangedSubview(row)
+                        }
+                    }
+
+                    if id.dashboardBillingURL != nil, let idx = ProviderID.allCases.firstIndex(of: id) {
+                        let billBtn = NSButton(
+                            title: L10n.t("查看官网账单 ↗", "Open Billing ↗", lang: lang),
+                            target: self,
+                            action: #selector(openProviderBillingClicked(_:))
+                        )
+                        billBtn.tag = idx
+                        billBtn.bezelStyle = .inline
+                        billBtn.isBordered = false
+                        billBtn.font = NSFont.systemFont(ofSize: 10, weight: .medium)
+                        billBtn.contentTintColor = .linkColor
+                        bStack.addArrangedSubview(billBtn)
+                    }
+                } else {
+                    bStack.isHidden = true
+                }
             }
         }
 
@@ -867,11 +964,75 @@ final class PopoverViewController: NSViewController {
 
     // MARK: - Actions
 
-    @objc private func toggleExtrasClicked() {
-        showExtras.toggle()
-        extraStack.isHidden = !showExtras
-        extraToggleBtn.title = L10n.moreSources(showExtras, lang: manager.config.language)
-        updatePreferredSize()
+    @objc private func addSourceClicked(_ sender: NSButton) {
+        let lang = manager.config.language
+        let menu = NSMenu()
+        for id in extraProviders where !isExtraVisible(id, cfg: manager.config) {
+            let item = NSMenuItem(title: id.title(lang), action: #selector(addExtraMenuItemClicked(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = id
+            menu.addItem(item)
+        }
+        guard !menu.items.isEmpty else { return }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+    }
+
+    @objc private func addExtraMenuItemClicked(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? ProviderID else { return }
+        revealedExtras.insert(id)
+        syncAll()
+    }
+
+    @objc private func toggleDetailsClicked(_ sender: NSButton) {
+        let idx = sender.tag
+        guard idx >= 0 && idx < ProviderID.allCases.count else { return }
+        let id = ProviderID.allCases[idx]
+        if expandedDetails.contains(id) {
+            expandedDetails.remove(id)
+        } else {
+            expandedDetails.insert(id)
+        }
+        syncSnapshots()
+    }
+
+    @objc private func pasteInlineKeyClicked(_ sender: NSButton) {
+        let idx = sender.tag
+        guard idx >= 0 && idx < ProviderID.allCases.count else { return }
+        let id = ProviderID.allCases[idx]
+        let lang = manager.config.language
+        guard let pasted = NSPasteboard.general.string(forType: .string)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+              !pasted.isEmpty else {
+            providerDetailLabels[id]?.stringValue = L10n.t("剪贴板为空，请先复制 Key", "Clipboard is empty", lang: lang)
+            return
+        }
+        revealedExtras.insert(id)
+        manager.updateConfig { cfg in
+            switch id {
+            case .falAI: cfg.falAPIKey = pasted
+            case .deepseekAPI: cfg.deepseekAPIKey = pasted
+            case .openrouterAPI: cfg.openrouterAPIKey = pasted
+            default: break
+            }
+            cfg.setProvider(id, enabled: true)
+        }
+        manager.refreshNow()
+    }
+
+    @objc private func openProviderKeysClicked(_ sender: NSButton) {
+        let idx = sender.tag
+        guard idx >= 0 && idx < ProviderID.allCases.count else { return }
+        if let url = ProviderID.allCases[idx].dashboardKeysURL {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    @objc private func openProviderBillingClicked(_ sender: NSButton) {
+        let idx = sender.tag
+        guard idx >= 0 && idx < ProviderID.allCases.count else { return }
+        if let url = ProviderID.allCases[idx].dashboardBillingURL {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     @objc private func providerCheckChanged(_ sender: NSButton) {
@@ -947,26 +1108,6 @@ final class PopoverViewController: NSViewController {
         }
     }
 
-    @objc private func gaugeStyleChanged() {
-        let idx = gaugeStyleSeg.selectedSegment
-        guard idx >= 0 && idx < GaugeStyle.allCases.count else { return }
-        manager.updateConfig { $0.gaugeStyle = GaugeStyle.allCases[idx] }
-    }
-
-    @objc private func toggleShowGauges() {
-        manager.updateConfig { $0.showBarUsage = (showGaugesCheck.state == .on) }
-    }
-
-    @objc private func togglePrefix() {
-        manager.updateConfig { $0.showBeijingPrefix = (prefixCheck.state == .on) }
-    }
-
-    @objc private func toggleSeconds() {
-        manager.updateConfig {
-            $0.clockFormat = (secondsCheck.state == .on) ? .hms : .hm
-        }
-    }
-
     @objc private func refreshClicked() {
         manager.refreshNow(triggerAgySyncIfStale: false)
         manager.syncAgyAndRefresh(force: true)
@@ -977,19 +1118,8 @@ final class PopoverViewController: NSViewController {
         onOpenPreferences()
     }
 
-    @objc private func sysClockClicked() {
-        view.window?.performClose(nil)
-        onOpenSystemClock()
-    }
-
     @objc private func feedbackClicked() {
         if let url = URL(string: "https://github.com/jackyzhu-chiyu/VibeClock/issues/new/choose") {
-            NSWorkspace.shared.open(url)
-        }
-    }
-
-    @objc private func starGitHubClicked() {
-        if let url = URL(string: "https://github.com/jackyzhu-chiyu/VibeClock") {
             NSWorkspace.shared.open(url)
         }
     }

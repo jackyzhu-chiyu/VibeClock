@@ -3,35 +3,66 @@ import ServiceManagement
 import Combine
 
 @MainActor
-final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
+final class PreferencesWindowController: NSWindowController, NSWindowDelegate, NSTextFieldDelegate {
     private let manager: UsageManager
     private var cancellables = Set<AnyCancellable>()
 
     // Tab 1 controls
+    private let previewTitle = NSTextField(labelWithString: "")
     private let previewLabel = NSTextField(labelWithString: "")
+    private let zoneRowLabel = NSTextField(labelWithString: "")
     private let targetZonePopup = NSPopUpButton()
+    private let langRowLabel = NSTextField(labelWithString: "")
     private let languagePopup = NSPopUpButton()
+    private let formatRowLabel = NSTextField(labelWithString: "")
     private let clockFormatPopup = NSPopUpButton()
     private let prefixCheck = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let beijingDayCheck = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let showUsageCheck = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    private let gaugeRowLabel = NSTextField(labelWithString: "")
     private let gaugeStylePopup = NSPopUpButton()
     private let autoCompactCheck = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let notificationsCheck = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let envSentinelCheck = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    private let refreshRowLabel = NSTextField(labelWithString: "")
     private let refreshPopup = NSPopUpButton()
     private let launchAtLoginCheck = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let launchStatusLabel = NSTextField(labelWithString: "")
+    private let tipText = NSTextField(wrappingLabelWithString: "")
+    private let openClockBtn = NSButton(title: "", target: nil, action: nil)
 
     // Tab 2 controls
+    private let introLabel = NSTextField(labelWithString: "")
     private var providerChecks: [ProviderID: NSButton] = [:]
     private var providerStatusLabels: [ProviderID: NSTextField] = [:]
+    private let budgetTitle = NSTextField(labelWithString: "")
+    private let codexBudgetRowLabel = NSTextField(labelWithString: "")
     private let codexBudgetField = NSTextField()
+    private let claudeBudgetRowLabel = NSTextField(labelWithString: "")
     private let claudeBudgetField = NSTextField()
+    private let saveBudgetsBtn = NSButton(title: "", target: nil, action: nil)
 
     // Tab 3 controls
+    private let keyNote = NSTextField(labelWithString: "")
+    private let falKeyRowLabel = NSTextField(labelWithString: "")
+    private let falField = NSSecureTextField()
+    private let pasteFalBtn = NSButton(title: "粘贴", target: nil, action: nil)
+    private let getFalKeyBtn = NSButton(title: "获取 Key ↗", target: nil, action: nil)
+    private let falStatusLabel = NSTextField(labelWithString: "")
+    private let falBudgetRowLabel = NSTextField(labelWithString: "")
+    private let falBudgetField = NSTextField()
+    private let falBudgetHint = NSTextField(labelWithString: "")
+    private let deepseekRowLabel = NSTextField(labelWithString: "")
     private let deepseekField = NSSecureTextField()
+    private let pasteDeepSeekBtn = NSButton(title: "粘贴", target: nil, action: nil)
+    private let deepseekStatusLabel = NSTextField(labelWithString: "")
+    private let openrouterRowLabel = NSTextField(labelWithString: "")
     private let openrouterField = NSSecureTextField()
+    private let pasteOpenRouterBtn = NSButton(title: "粘贴", target: nil, action: nil)
+    private let openrouterStatusLabel = NSTextField(labelWithString: "")
+    private let saveAPIBtn = NSButton(title: "", target: nil, action: nil)
+    private let customLabel = NSTextField(labelWithString: "")
+    private let addCustomBtn = NSButton(title: "", target: nil, action: nil)
     private let customStack = NSStackView()
 
     private var tab1Item: NSTabViewItem?
@@ -41,7 +72,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     init(manager: UsageManager) {
         self.manager = manager
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 600, height: 560),
+            contentRect: NSRect(x: 0, y: 0, width: 600, height: 640),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -113,7 +144,6 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         root.spacing = 10
         root.edgeInsets = NSEdgeInsets(top: 12, left: 16, bottom: 12, right: 16)
 
-        let previewTitle = NSTextField(labelWithString: "Preview:")
         previewTitle.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
         previewLabel.isBezeled = true
         previewLabel.isEditable = false
@@ -127,18 +157,18 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
 
         targetZonePopup.target = self
         targetZonePopup.action = #selector(targetZoneChanged)
-        root.addArrangedSubview(labeledRow("目标时区 / Zone:", control: targetZonePopup))
+        root.addArrangedSubview(labeledRow(zoneRowLabel, control: targetZonePopup))
 
         for lang in AppLanguage.allCases {
             languagePopup.addItem(withTitle: lang.displayName)
         }
         languagePopup.target = self
         languagePopup.action = #selector(languageChanged)
-        root.addArrangedSubview(labeledRow("界面语言 / Language:", control: languagePopup))
+        root.addArrangedSubview(labeledRow(langRowLabel, control: languagePopup))
 
         clockFormatPopup.target = self
         clockFormatPopup.action = #selector(clockFormatChanged)
-        root.addArrangedSubview(labeledRow("时间格式 / Format:", control: clockFormatPopup))
+        root.addArrangedSubview(labeledRow(formatRowLabel, control: clockFormatPopup))
 
         prefixCheck.target = self
         prefixCheck.action = #selector(togglePrefix)
@@ -156,7 +186,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
 
         gaugeStylePopup.target = self
         gaugeStylePopup.action = #selector(gaugeStyleChanged)
-        root.addArrangedSubview(labeledRow("圆盘样式 / Gauge:", control: gaugeStylePopup))
+        root.addArrangedSubview(labeledRow(gaugeRowLabel, control: gaugeStylePopup))
 
         autoCompactCheck.target = self
         autoCompactCheck.action = #selector(toggleAutoCompact)
@@ -173,7 +203,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         refreshPopup.addItems(withTitles: ["30s", "1m", "5m"])
         refreshPopup.target = self
         refreshPopup.action = #selector(refreshIntervalChanged)
-        root.addArrangedSubview(labeledRow("刷新频率 / Interval:", control: refreshPopup))
+        root.addArrangedSubview(labeledRow(refreshRowLabel, control: refreshPopup))
 
         root.addArrangedSubview(makeSeparator())
 
@@ -189,11 +219,11 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         tipBox.orientation = .horizontal
         tipBox.alignment = .centerY
         tipBox.spacing = 10
-        let tipText = NSTextField(wrappingLabelWithString: "System Settings → Control Center → Clock Options → Style: Analog")
         tipText.font = NSFont.systemFont(ofSize: 11)
         tipText.textColor = .secondaryLabelColor
         tipText.preferredMaxLayoutWidth = 390
-        let openClockBtn = NSButton(title: "Clock Settings", target: self, action: #selector(openSystemClockSettings))
+        openClockBtn.target = self
+        openClockBtn.action = #selector(openSystemClockSettings)
         tipBox.addArrangedSubview(tipText)
         tipBox.addArrangedSubview(openClockBtn)
         root.addArrangedSubview(tipBox)
@@ -208,10 +238,9 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         root.spacing = 10
         root.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16)
 
-        let intro = NSTextField(labelWithString: "Pure local read-only parsing (~/.gemini, ~/.codex, ~/.claude):")
-        intro.font = NSFont.systemFont(ofSize: 12)
-        intro.textColor = .secondaryLabelColor
-        root.addArrangedSubview(intro)
+        introLabel.font = NSFont.systemFont(ofSize: 12)
+        introLabel.textColor = .secondaryLabelColor
+        root.addArrangedSubview(introLabel)
 
         let listStack = NSStackView()
         listStack.orientation = .vertical
@@ -243,19 +272,26 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         root.addArrangedSubview(listStack)
         root.addArrangedSubview(makeSeparator())
 
-        let budgetTitle = NSTextField(labelWithString: "Daily fallback budgets (used when upstream quota window is absent):")
         budgetTitle.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
         root.addArrangedSubview(budgetTitle)
 
         codexBudgetField.widthAnchor.constraint(equalToConstant: 140).isActive = true
+        codexBudgetField.delegate = self
+        codexBudgetField.target = self
+        codexBudgetField.action = #selector(saveBudgetsClicked)
         claudeBudgetField.widthAnchor.constraint(equalToConstant: 140).isActive = true
-        root.addArrangedSubview(labeledRow("Codex Token Budget:", control: codexBudgetField))
-        root.addArrangedSubview(labeledRow("Claude USD Budget ($):", control: claudeBudgetField))
+        claudeBudgetField.delegate = self
+        claudeBudgetField.target = self
+        claudeBudgetField.action = #selector(saveBudgetsClicked)
+        root.addArrangedSubview(labeledRow(codexBudgetRowLabel, control: codexBudgetField))
+        root.addArrangedSubview(labeledRow(claudeBudgetRowLabel, control: claudeBudgetField))
 
         let btnRow = NSStackView()
         btnRow.orientation = .horizontal
         btnRow.spacing = 8
-        btnRow.addArrangedSubview(NSButton(title: "Save & Refresh", target: self, action: #selector(saveBudgetsClicked)))
+        saveBudgetsBtn.target = self
+        saveBudgetsBtn.action = #selector(saveBudgetsClicked)
+        btnRow.addArrangedSubview(saveBudgetsBtn)
         btnRow.addArrangedSubview(NSButton(title: "AGY + Codex", target: self, action: #selector(presetCore)))
         btnRow.addArrangedSubview(NSButton(title: "AGY + Codex + Claude", target: self, action: #selector(presetThree)))
         root.addArrangedSubview(btnRow)
@@ -267,36 +303,99 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         let root = NSStackView()
         root.orientation = .vertical
         root.alignment = .leading
-        root.spacing = 10
-        root.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16)
+        root.spacing = 7
+        root.edgeInsets = NSEdgeInsets(top: 12, left: 16, bottom: 12, right: 16)
 
-        let keyNote = NSTextField(labelWithString: "Stored locally in ~/Library/Application Support/BJClockUsageBar/config.json (0600)")
         keyNote.font = NSFont.systemFont(ofSize: 11)
         keyNote.textColor = .secondaryLabelColor
         root.addArrangedSubview(keyNote)
 
+        falField.placeholderString = "key_id:key_secret (BILLING / READONLY)"
+        falField.widthAnchor.constraint(equalToConstant: 215).isActive = true
+        falField.delegate = self
+        falField.target = self
+        falField.action = #selector(saveAPIClicked)
+        pasteFalBtn.bezelStyle = .rounded
+        pasteFalBtn.controlSize = .small
+        pasteFalBtn.target = self
+        pasteFalBtn.action = #selector(pasteFalKeyClicked)
+        getFalKeyBtn.bezelStyle = .rounded
+        getFalKeyBtn.controlSize = .small
+        getFalKeyBtn.target = self
+        getFalKeyBtn.action = #selector(openFalKeysPage)
+        let falKeyRow = NSStackView(views: [falField, pasteFalBtn, getFalKeyBtn])
+        falKeyRow.orientation = .horizontal
+        falKeyRow.alignment = .centerY
+        falKeyRow.spacing = 6
+        root.addArrangedSubview(labeledRow(falKeyRowLabel, control: falKeyRow))
+
+        configureAPIStatusLabel(falStatusLabel)
+        root.addArrangedSubview(indentedStatusRow(falStatusLabel))
+
+        falBudgetField.placeholderString = "20"
+        falBudgetField.widthAnchor.constraint(equalToConstant: 90).isActive = true
+        falBudgetField.delegate = self
+        falBudgetField.target = self
+        falBudgetField.action = #selector(saveAPIClicked)
+        falBudgetHint.font = NSFont.systemFont(ofSize: 11)
+        falBudgetHint.textColor = .secondaryLabelColor
+        let falBudgetRow = NSStackView(views: [falBudgetField, falBudgetHint])
+        falBudgetRow.orientation = .horizontal
+        falBudgetRow.alignment = .centerY
+        falBudgetRow.spacing = 8
+        root.addArrangedSubview(labeledRow(falBudgetRowLabel, control: falBudgetRow))
+
         deepseekField.placeholderString = "sk-..."
-        deepseekField.widthAnchor.constraint(equalToConstant: 340).isActive = true
-        root.addArrangedSubview(labeledRow("DeepSeek API Key:", control: deepseekField))
+        deepseekField.widthAnchor.constraint(equalToConstant: 280).isActive = true
+        deepseekField.delegate = self
+        deepseekField.target = self
+        deepseekField.action = #selector(saveAPIClicked)
+        pasteDeepSeekBtn.bezelStyle = .rounded
+        pasteDeepSeekBtn.controlSize = .small
+        pasteDeepSeekBtn.target = self
+        pasteDeepSeekBtn.action = #selector(pasteDeepSeekKeyClicked)
+        let dsRow = NSStackView(views: [deepseekField, pasteDeepSeekBtn])
+        dsRow.orientation = .horizontal
+        dsRow.alignment = .centerY
+        dsRow.spacing = 6
+        root.addArrangedSubview(labeledRow(deepseekRowLabel, control: dsRow))
+
+        configureAPIStatusLabel(deepseekStatusLabel)
+        root.addArrangedSubview(indentedStatusRow(deepseekStatusLabel))
 
         openrouterField.placeholderString = "sk-or-v1-..."
-        openrouterField.widthAnchor.constraint(equalToConstant: 340).isActive = true
-        root.addArrangedSubview(labeledRow("OpenRouter Key:", control: openrouterField))
+        openrouterField.widthAnchor.constraint(equalToConstant: 280).isActive = true
+        openrouterField.delegate = self
+        openrouterField.target = self
+        openrouterField.action = #selector(saveAPIClicked)
+        pasteOpenRouterBtn.bezelStyle = .rounded
+        pasteOpenRouterBtn.controlSize = .small
+        pasteOpenRouterBtn.target = self
+        pasteOpenRouterBtn.action = #selector(pasteOpenRouterKeyClicked)
+        let orRow = NSStackView(views: [openrouterField, pasteOpenRouterBtn])
+        orRow.orientation = .horizontal
+        orRow.alignment = .centerY
+        orRow.spacing = 6
+        root.addArrangedSubview(labeledRow(openrouterRowLabel, control: orRow))
 
-        let saveBtn = NSButton(title: "Save API Keys & Fetch", target: self, action: #selector(saveAPIClicked))
-        saveBtn.bezelStyle = .rounded
-        root.addArrangedSubview(saveBtn)
+        configureAPIStatusLabel(openrouterStatusLabel)
+        root.addArrangedSubview(indentedStatusRow(openrouterStatusLabel))
+
+        saveAPIBtn.bezelStyle = .rounded
+        saveAPIBtn.target = self
+        saveAPIBtn.action = #selector(saveAPIClicked)
+        root.addArrangedSubview(saveAPIBtn)
 
         root.addArrangedSubview(makeSeparator())
 
         let customHeader = NSStackView()
         customHeader.orientation = .horizontal
         customHeader.spacing = 10
-        let customLabel = NSTextField(labelWithString: "Custom Relay (One-API / New-API) or Manual Tracker:")
         customLabel.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
-        let addBtn = NSButton(title: "+ Add", target: self, action: #selector(addCustomTracker))
+        addCustomBtn.target = self
+        addCustomBtn.action = #selector(addCustomTracker)
         customHeader.addArrangedSubview(customLabel)
-        customHeader.addArrangedSubview(addBtn)
+        customHeader.addArrangedSubview(addCustomBtn)
         root.addArrangedSubview(customHeader)
 
         let scroll = NSScrollView()
@@ -304,7 +403,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         scroll.drawsBackground = false
         scroll.translatesAutoresizingMaskIntoConstraints = false
         scroll.widthAnchor.constraint(equalToConstant: 540).isActive = true
-        scroll.heightAnchor.constraint(equalToConstant: 210).isActive = true
+        scroll.heightAnchor.constraint(equalToConstant: 125).isActive = true
 
         customStack.orientation = .vertical
         customStack.alignment = .leading
@@ -412,6 +511,51 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         tab2Item?.label = L10n.t("数据源与预算", "Sources & Budgets", lang: lang)
         tab3Item?.label = L10n.t("API 与自定义", "API & Custom", lang: lang)
 
+        previewTitle.stringValue = L10n.t("菜单栏实时预览：", "Menu Bar Live Preview:", lang: lang)
+        zoneRowLabel.stringValue = L10n.t("目标时区：", "Target Zone:", lang: lang)
+        langRowLabel.stringValue = L10n.t("界面语言：", "Language:", lang: lang)
+        formatRowLabel.stringValue = L10n.t("时间格式：", "Time Format:", lang: lang)
+        gaugeRowLabel.stringValue = L10n.t("圆盘样式：", "Gauge Style:", lang: lang)
+        refreshRowLabel.stringValue = L10n.t("刷新频率：", "Refresh Interval:", lang: lang)
+        tipText.stringValue = L10n.t(
+            "系统设置 → 控制中心 → 时钟选项 → 样式选「模拟」可缩小右上角系统时钟",
+            "System Settings → Control Center → Clock Options → Style: Analog",
+            lang: lang
+        )
+        openClockBtn.title = L10n.t("系统时钟设置", "Clock Settings", lang: lang)
+
+        introLabel.stringValue = L10n.t(
+            "纯本地只读解析 (~/.gemini, ~/.codex, ~/.claude)，零代理劫持：",
+            "Pure local read-only parsing (~/.gemini, ~/.codex, ~/.claude):",
+            lang: lang
+        )
+        budgetTitle.stringValue = L10n.t(
+            "日预算兜底基线（仅在上游未返回额度窗口时启用）：",
+            "Daily fallback budgets (used when upstream quota window is absent):",
+            lang: lang
+        )
+        codexBudgetRowLabel.stringValue = L10n.t("Codex Token 日预算：", "Codex Token Budget:", lang: lang)
+        claudeBudgetRowLabel.stringValue = L10n.t("Claude 日预算 ($)：", "Claude USD Budget ($):", lang: lang)
+        saveBudgetsBtn.title = L10n.t("保存并刷新", "Save & Refresh", lang: lang)
+
+        keyNote.stringValue = L10n.t(
+            "密钥仅以 0600 权限保存在 ~/Library/Application Support/BJClockUsageBar/config.json",
+            "Stored locally in ~/Library/Application Support/BJClockUsageBar/config.json (0600)",
+            lang: lang
+        )
+        falKeyRowLabel.stringValue = L10n.t("fal.ai 账单 Key：", "fal.ai Key (BILLING):", lang: lang)
+        falBudgetRowLabel.stringValue = L10n.t("fal.ai 预算基线 ($)：", "fal.ai Budget ($):", lang: lang)
+        falBudgetHint.stringValue = L10n.t("用于折算圆盘 100% 与 ≤15% 预警", "100% ring baseline / <=15% alert", lang: lang)
+        deepseekRowLabel.stringValue = L10n.t("DeepSeek API Key：", "DeepSeek API Key:", lang: lang)
+        openrouterRowLabel.stringValue = L10n.t("OpenRouter Key：", "OpenRouter Key:", lang: lang)
+        pasteFalBtn.title = L10n.t("粘贴", "Paste", lang: lang)
+        getFalKeyBtn.title = L10n.t("获取 Key ↗", "Get Key ↗", lang: lang)
+        pasteDeepSeekBtn.title = L10n.t("粘贴", "Paste", lang: lang)
+        pasteOpenRouterBtn.title = L10n.t("粘贴", "Paste", lang: lang)
+        saveAPIBtn.title = L10n.t("保存 API Key 并立即拉取", "Save API Keys & Fetch", lang: lang)
+        customLabel.stringValue = L10n.t("自定义中转站 (One-API / New-API) 或手动追踪：", "Custom Relay (One-API / New-API) or Manual Tracker:", lang: lang)
+        addCustomBtn.title = L10n.t("+ 添加", "+ Add", lang: lang)
+
         targetZonePopup.removeAllItems()
         for opt in TargetZoneOption.all {
             targetZonePopup.addItem(withTitle: opt.displayName(lang))
@@ -468,13 +612,24 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             providerChecks[id]?.state = cfg.isProviderEnabled(id) ? .on : .off
         }
 
-        codexBudgetField.stringValue = "\(cfg.codexDailyTokenBudget)"
-        claudeBudgetField.stringValue = String(format: "%.0f", cfg.claudeDailyUSDBudget)
+        if window?.firstResponder != codexBudgetField.currentEditor() {
+            codexBudgetField.stringValue = "\(cfg.codexDailyTokenBudget)"
+        }
+        if window?.firstResponder != claudeBudgetField.currentEditor() {
+            claudeBudgetField.stringValue = String(format: "%.0f", cfg.claudeDailyUSDBudget)
+        }
 
-        if deepseekField.stringValue != cfg.deepseekAPIKey {
+        if window?.firstResponder != falField.currentEditor(), falField.stringValue != cfg.falAPIKey {
+            falField.stringValue = cfg.falAPIKey
+        }
+        if window?.firstResponder != falBudgetField.currentEditor() {
+            falBudgetField.stringValue = String(format: "%.0f", cfg.falBudgetUSD)
+        }
+
+        if window?.firstResponder != deepseekField.currentEditor(), deepseekField.stringValue != cfg.deepseekAPIKey {
             deepseekField.stringValue = cfg.deepseekAPIKey
         }
-        if openrouterField.stringValue != cfg.openrouterAPIKey {
+        if window?.firstResponder != openrouterField.currentEditor(), openrouterField.stringValue != cfg.openrouterAPIKey {
             openrouterField.stringValue = cfg.openrouterAPIKey
         }
 
@@ -482,13 +637,28 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         syncSnapshots()
     }
 
+    private func updateAPIStatusLabel(_ label: NSTextField, provider: ProviderID, hasKey: Bool, lang: AppLanguage) {
+        if let snap = manager.snapshots[provider], snap.available {
+            label.stringValue = "🟢 \(snap.statusNote)"
+            label.textColor = .systemGreen
+        } else if hasKey {
+            let note = manager.snapshots[provider]?.statusNote ?? L10n.t("检测中...", "Checking...", lang: lang)
+            label.stringValue = "🔴 \(note)"
+            label.textColor = .systemRed
+        } else {
+            label.stringValue = L10n.t("⚪️ 未配置", "⚪️ Not configured", lang: lang)
+            label.textColor = .secondaryLabelColor
+        }
+    }
+
     private func syncSnapshots() {
         let cfg = manager.config
+        let lang = cfg.language
         let timeStr = BeijingClock.formatMenuBarTime(
             format: cfg.clockFormat,
             showPrefix: cfg.showBeijingPrefix,
             timeZoneID: cfg.targetTimeZoneID,
-            language: cfg.language
+            language: lang
         )
         previewLabel.attributedStringValue = GaugeIconRenderer.renderMenuBarAttributedTitle(
             timeText: timeStr,
@@ -503,18 +673,59 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
                 label.stringValue = "\(pctText)\(snap.statusNote)"
                 label.textColor = snap.available ? .labelColor : .systemOrange
             } else {
-                label.stringValue = L10n.t("等待刷新", "Loading", lang: cfg.language)
+                label.stringValue = L10n.t("等待刷新", "Loading", lang: lang)
                 label.textColor = .secondaryLabelColor
             }
         }
+
+        updateAPIStatusLabel(
+            falStatusLabel,
+            provider: .falAI,
+            hasKey: !APIProviders.normalizeFalKey(cfg.falAPIKey).isEmpty,
+            lang: lang
+        )
+        updateAPIStatusLabel(
+            deepseekStatusLabel,
+            provider: .deepseekAPI,
+            hasKey: !cfg.deepseekAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            lang: lang
+        )
+        updateAPIStatusLabel(
+            openrouterStatusLabel,
+            provider: .openrouterAPI,
+            hasKey: !cfg.openrouterAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            lang: lang
+        )
     }
 
-    private func labeledRow(_ title: String, control: NSView) -> NSView {
+    private func configureAPIStatusLabel(_ label: NSTextField) {
+        label.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        label.textColor = .secondaryLabelColor
+        label.lineBreakMode = .byTruncatingTail
+        label.maximumNumberOfLines = 1
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.widthAnchor.constraint(lessThanOrEqualToConstant: 385).isActive = true
+    }
+
+    private func indentedStatusRow(_ label: NSTextField) -> NSView {
         let row = NSStackView()
         row.orientation = .horizontal
         row.alignment = .centerY
         row.spacing = 10
-        let label = NSTextField(labelWithString: title)
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.widthAnchor.constraint(equalToConstant: 145).isActive = true
+        spacer.heightAnchor.constraint(equalToConstant: 1).isActive = true
+        row.addArrangedSubview(spacer)
+        row.addArrangedSubview(label)
+        return row
+    }
+
+    private func labeledRow(_ label: NSTextField, control: NSView) -> NSView {
+        let row = NSStackView()
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 10
         label.widthAnchor.constraint(equalToConstant: 145).isActive = true
         row.addArrangedSubview(label)
         row.addArrangedSubview(control)
@@ -622,11 +833,28 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc private func saveBudgetsClicked() {
-        let codexTok = Int64(codexBudgetField.stringValue) ?? manager.config.codexDailyTokenBudget
-        let claudeUSD = Double(claudeBudgetField.stringValue) ?? manager.config.claudeDailyUSDBudget
-        manager.updateConfig {
-            $0.codexDailyTokenBudget = max(1000, codexTok)
-            $0.claudeDailyUSDBudget = max(1, claudeUSD)
+        saveBudgetsIfNeeded(forceRefresh: true)
+    }
+
+    private func saveBudgetsIfNeeded(forceRefresh: Bool) {
+        let codexTok = Int64(TokenFormatter.parsePositiveNumber(
+            codexBudgetField.stringValue,
+            fallback: Double(manager.config.codexDailyTokenBudget),
+            minValue: 1000
+        ).rounded())
+        let claudeUSD = TokenFormatter.parsePositiveNumber(
+            claudeBudgetField.stringValue,
+            fallback: manager.config.claudeDailyUSDBudget,
+            minValue: 1.0
+        )
+        let changed = codexTok != manager.config.codexDailyTokenBudget
+            || abs(claudeUSD - manager.config.claudeDailyUSDBudget) > 0.001
+        guard changed || forceRefresh else { return }
+        if changed {
+            manager.updateConfig {
+                $0.codexDailyTokenBudget = codexTok
+                $0.claudeDailyUSDBudget = claudeUSD
+            }
         }
         manager.refreshNow()
     }
@@ -641,14 +869,96 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         manager.refreshNow()
     }
 
+    @objc private func pasteFalKeyClicked() {
+        guard let pasted = NSPasteboard.general.string(forType: .string)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+              !pasted.isEmpty else {
+            return
+        }
+        falField.stringValue = pasted
+        saveAPIIfNeeded(forceRefresh: true)
+    }
+
+    @objc private func pasteDeepSeekKeyClicked() {
+        guard let pasted = NSPasteboard.general.string(forType: .string)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+              !pasted.isEmpty else {
+            return
+        }
+        deepseekField.stringValue = pasted
+        saveAPIIfNeeded(forceRefresh: true)
+    }
+
+    @objc private func pasteOpenRouterKeyClicked() {
+        guard let pasted = NSPasteboard.general.string(forType: .string)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+              !pasted.isEmpty else {
+            return
+        }
+        openrouterField.stringValue = pasted
+        saveAPIIfNeeded(forceRefresh: true)
+    }
+
+    @objc private func openFalKeysPage() {
+        if let url = URL(string: "https://fal.ai/dashboard/keys") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     @objc private func saveAPIClicked() {
-        let ds = deepseekField.stringValue
-        let or = openrouterField.stringValue
-        manager.updateConfig {
-            $0.deepseekAPIKey = ds
-            $0.openrouterAPIKey = or
+        saveAPIIfNeeded(forceRefresh: true)
+    }
+
+    private func saveAPIIfNeeded(forceRefresh: Bool) {
+        let oldFal = manager.config.falAPIKey
+        let oldDS = manager.config.deepseekAPIKey
+        let oldOR = manager.config.openrouterAPIKey
+        let falKey = falField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let falBudget = TokenFormatter.parsePositiveNumber(
+            falBudgetField.stringValue,
+            fallback: manager.config.falBudgetUSD,
+            minValue: 1.0
+        )
+        let ds = deepseekField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let or = openrouterField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let changed = falKey != oldFal
+            || abs(falBudget - manager.config.falBudgetUSD) > 0.001
+            || ds != oldDS
+            || or != oldOR
+        guard changed || forceRefresh else { return }
+        if changed {
+            manager.updateConfig {
+                $0.falAPIKey = falKey
+                $0.falBudgetUSD = falBudget
+                if oldFal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !falKey.isEmpty {
+                    $0.setProvider(.falAI, enabled: true)
+                }
+                $0.deepseekAPIKey = ds
+                if oldDS.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !ds.isEmpty {
+                    $0.setProvider(.deepseekAPI, enabled: true)
+                }
+                $0.openrouterAPIKey = or
+                if oldOR.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !or.isEmpty {
+                    $0.setProvider(.openrouterAPI, enabled: true)
+                }
+            }
         }
         manager.refreshNow()
+    }
+
+    func controlTextDidEndEditing(_ obj: Notification) {
+        guard let sender = obj.object as? NSTextField else { return }
+        if sender === falBudgetField || sender === falField || sender === deepseekField || sender === openrouterField {
+            saveAPIIfNeeded(forceRefresh: false)
+        } else if sender === codexBudgetField || sender === claudeBudgetField {
+            saveBudgetsIfNeeded(forceRefresh: false)
+        }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        window?.makeFirstResponder(nil)
+        saveBudgetsIfNeeded(forceRefresh: false)
+        saveAPIIfNeeded(forceRefresh: false)
     }
 
     @objc private func addCustomTracker() {

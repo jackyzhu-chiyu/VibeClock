@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 MainActor.assumeIsolated {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
+    app.mainMenu = AppMenuBuilder.buildMainMenu()
     let delegate = AppDelegate()
     app.delegate = delegate
     app.run()
