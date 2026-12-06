@@ -174,16 +174,46 @@ struct QuotaAlertTracker: Sendable {
         let body: String
     }
 
+    private let persistCooldown: Bool
+    private let suiteName: String?
+    private let cooldownSeconds: TimeInterval
+
     private(set) var notifiedLowKeys: Set<String> = []
     private(set) var depletedKeys: Set<String> = []
+    private(set) var lastNotifiedAt: [String: Date] = [:]
+
+    init(
+        persistCooldown: Bool = false,
+        suiteName: String? = nil,
+        cooldownSeconds: TimeInterval = 6 * 3600
+    ) {
+        self.persistCooldown = persistCooldown
+        self.suiteName = suiteName
+        self.cooldownSeconds = cooldownSeconds
+    }
+
+    private func persistedDate(for key: String) -> Date? {
+        guard persistCooldown else { return nil }
+        let defaults = suiteName.flatMap { UserDefaults(suiteName: $0) } ?? .standard
+        let ts = defaults.double(forKey: "BJClockUsageBar.lastLowAlertAt.\(key)")
+        return ts > 0 ? Date(timeIntervalSince1970: ts) : nil
+    }
+
+    private func savePersistedDate(_ date: Date, for key: String) {
+        guard persistCooldown else { return }
+        let defaults = suiteName.flatMap { UserDefaults(suiteName: $0) } ?? .standard
+        defaults.set(date.timeIntervalSince1970, forKey: "BJClockUsageBar.lastLowAlertAt.\(key)")
+    }
 
     mutating func evaluate(
         config: AppConfig,
         snapshots: [ProviderID: UsageSnapshot],
-        language: AppLanguage
+        language: AppLanguage,
+        now: Date = Date()
     ) -> [AlertPayload] {
         var alerts: [AlertPayload] = []
         let advice = SmartAgentAdvisor.advise(config: config, snapshots: snapshots, language: language)
+        let threshold = max(0, min(50, config.lowQuotaAlertPercent))
 
         for id in config.enabledProviders {
             guard let snap = snapshots[id], snap.available, let pct = snap.remainingPercent else { continue }
@@ -193,18 +223,24 @@ struct QuotaAlertTracker: Sendable {
                 depletedKeys.insert(key)
             }
 
-            if pct <= 15.0 {
-                if !notifiedLowKeys.contains(key) {
-                    notifiedLowKeys.insert(key)
-                    let pctInt = Int(pct.rounded())
-                    let title = language == .zh
-                        ? "⚠️ \(id.shortLabel) 配额仅剩 \(pctInt)%"
-                        : "⚠️ \(id.shortLabel) Quota Low (\(pctInt)% left)"
-                    let body = advice ?? (language == .zh ? "请留意配额消耗或切换其他 Agent。" : "Consider switching to another agent.")
-                    alerts.append(AlertPayload(id: "low-\(key)", title: title, body: body))
+            if threshold > 0 {
+                if pct <= Double(threshold) {
+                    let lastTime = lastNotifiedAt[key] ?? persistedDate(for: key)
+                    let cooldownElapsed = lastTime.map { now.timeIntervalSince($0) >= cooldownSeconds } ?? true
+                    if !notifiedLowKeys.contains(key), cooldownElapsed {
+                        notifiedLowKeys.insert(key)
+                        lastNotifiedAt[key] = now
+                        savePersistedDate(now, for: key)
+                        let pctInt = Int(pct.rounded())
+                        let title = language == .zh
+                            ? "⚠️ \(id.shortLabel) 配额仅剩 \(pctInt)%"
+                            : "⚠️ \(id.shortLabel) Quota Low (\(pctInt)% left)"
+                        let body = advice ?? (language == .zh ? "请留意配额消耗或切换其他 Agent。" : "Consider switching to another agent.")
+                        alerts.append(AlertPayload(id: "low-\(key)", title: title, body: body))
+                    }
+                } else if pct >= Double(threshold + 10) {
+                    notifiedLowKeys.remove(key)
                 }
-            } else if pct > 20.0 {
-                notifiedLowKeys.remove(key)
             }
 
             if pct >= 95.0, depletedKeys.contains(key) {

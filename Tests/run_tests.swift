@@ -374,6 +374,60 @@ func testBudgetParsing() {
     print("PASS: testBudgetParsing")
 }
 
+func testCustomAlertThresholdAndCooldown() {
+    let suite = "com.jackyzhu.BJClockUsageBar.test.\(UUID().uuidString)"
+    defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+
+    func snap(_ pct: Double) -> UsageSnapshot {
+        UsageSnapshot(
+            provider: .antigravity, available: true, statusNote: "test",
+            todayInputTokens: 0, todayOutputTokens: 0, todayCacheTokens: 0,
+            todayCostUSD: nil, todayRequests: 0, balanceText: nil,
+            remainingPercent: pct, quotaWindows: [], models: [], updatedAt: Date()
+        )
+    }
+
+    var cfg = AppConfig()
+    cfg.enabledProviders = [.antigravity]
+    cfg.lowQuotaAlertPercent = 10
+
+    let t0 = Date()
+    var tracker1 = QuotaAlertTracker(persistCooldown: true, suiteName: suite, cooldownSeconds: 6 * 3600)
+    assertEqual(tracker1.evaluate(config: cfg, snapshots: [.antigravity: snap(12)], language: .zh, now: t0).count, 0, "12% above 10% threshold emits 0 alerts")
+
+    let low = tracker1.evaluate(config: cfg, snapshots: [.antigravity: snap(8)], language: .zh, now: t0)
+    assertEqual(low.count, 1, "8% below 10% threshold emits 1 alert")
+    assertEqual(low[0].id, "low-antigravity", "Low alert id matches antigravity")
+
+    // Fresh tracker (simulates app restart) within 6h cooldown must NOT spam again
+    var tracker2 = QuotaAlertTracker(persistCooldown: true, suiteName: suite, cooldownSeconds: 6 * 3600)
+    assertEqual(
+        tracker2.evaluate(config: cfg, snapshots: [.antigravity: snap(8)], language: .zh, now: t0.addingTimeInterval(60)).count,
+        0,
+        "Fresh tracker respects 6h persisted cooldown"
+    )
+    assertEqual(
+        tracker2.evaluate(config: cfg, snapshots: [.antigravity: snap(8)], language: .zh, now: t0.addingTimeInterval(6 * 3600 + 10)).count,
+        1,
+        "Fresh tracker emits again after 6h cooldown expires"
+    )
+
+    // Threshold 0 disables low alerts completely
+    cfg.lowQuotaAlertPercent = 0
+    var trackerOff = QuotaAlertTracker()
+    assertEqual(
+        trackerOff.evaluate(config: cfg, snapshots: [.antigravity: snap(5)], language: .zh, now: t0).count,
+        0,
+        "Threshold 0 disables low quota alerts"
+    )
+
+    // Backward-compatible decoding defaults to 15
+    let oldData = "{\"targetTimeZoneID\":\"Asia/Shanghai\"}".data(using: .utf8)!
+    let oldCfg = try! JSONDecoder().decode(AppConfig.self, from: oldData)
+    assertEqual(oldCfg.lowQuotaAlertPercent, 15, "Legacy config without lowQuotaAlertPercent defaults to 15")
+    print("PASS: testCustomAlertThresholdAndCooldown")
+}
+
 @main
 struct TestRunner {
     static func main() {
@@ -388,6 +442,7 @@ struct TestRunner {
         testMainMenuEditShortcuts()
         testBalanceLabelAndProviderURLs()
         testBudgetParsing()
+        testCustomAlertThresholdAndCooldown()
         print("ALL TESTS PASSED")
     }
 }

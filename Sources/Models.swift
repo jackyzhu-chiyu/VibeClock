@@ -265,6 +265,7 @@ struct AppConfig: Codable, Equatable {
 
     // Convenience features
     var enableNotifications: Bool = true
+    var lowQuotaAlertPercent: Int = 15
     var enableEnvSentinel: Bool = true
     var autoCompactOnNotch: Bool = true
 
@@ -289,7 +290,7 @@ struct AppConfig: Codable, Equatable {
         case targetTimeZoneID, language
         case clockFormat, showBeijingPrefix, showBarUsage, gaugeStyle, enabledProviders
         case refreshIntervalSeconds, useBeijingDayBoundary, showCacheInBarTokens, agyPoolFilter
-        case enableNotifications, enableEnvSentinel, autoCompactOnNotch
+        case enableNotifications, lowQuotaAlertPercent, enableEnvSentinel, autoCompactOnNotch
         case antigravityRemainingPercent, antigravityNote
         case codexDailyTokenBudget, claudeDailyUSDBudget
         case falAPIKey, falBudgetUSD, deepseekAPIKey, openrouterAPIKey, customTrackers
@@ -309,6 +310,7 @@ struct AppConfig: Codable, Equatable {
         showCacheInBarTokens = (try? c.decode(Bool.self, forKey: .showCacheInBarTokens)) ?? false
         agyPoolFilter = (try? c.decode(AgyPoolFilter.self, forKey: .agyPoolFilter)) ?? .gemini
         enableNotifications = (try? c.decode(Bool.self, forKey: .enableNotifications)) ?? true
+        lowQuotaAlertPercent = max(0, min(50, (try? c.decode(Int.self, forKey: .lowQuotaAlertPercent)) ?? 15))
         enableEnvSentinel = (try? c.decode(Bool.self, forKey: .enableEnvSentinel)) ?? true
         autoCompactOnNotch = (try? c.decode(Bool.self, forKey: .autoCompactOnNotch)) ?? true
         antigravityRemainingPercent = (try? c.decode(Double.self, forKey: .antigravityRemainingPercent)) ?? 100.0

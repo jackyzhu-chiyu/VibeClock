@@ -21,9 +21,9 @@ A lightweight, zero-telemetry menu bar (macOS) & taskbar/tray (Windows) companio
   - **Outer Ring**: Weekly / 7-day quota
   - **Inner Ring**: 5-hour rolling window
   - Distinguishes **Antigravity (AGY)** (`Gemini` / `3P/Claude` / `Lowest` pool switcher), **Codex** (`~/.codex/sessions` `rate_limits`), and **Claude** (`~/.claude/projects` daily budget), plus **`fal.ai`** (read-only `BILLING`/`READONLY` credit balance & today's model spend), DeepSeek, OpenRouter, and custom relays.
-- **Slim Dashboard UX & Smart Alerts** (`v1.2.0`):
-  - Active-only dashboard cards (`+ Add Source` for extras), inline 1-click key paste, live USD balance directly in the menu bar, expandable daily model spend breakdown, and native right-click context menu.
-  - Highlights which agent currently has the best headroom and sends native notifications when an active quota drops `<= 15%` or resets to `>= 95%`.
+- **Slim Dashboard UX & Anti-Spam Alerts** (`v1.2.1`):
+  - Active-only dashboard cards (`+ Add Source` for extras), inline 1-click key paste, live USD balance directly in the menu bar, expandable daily model spend breakdown, quick gauge-style switcher in the popover, and native right-click context menu.
+  - Highlights which agent currently has the best headroom, lets you customize the low-quota alert threshold (`0%` off / `5%`–`30%`) with a persistent 6-hour cooldown and 1-click right-click mute, and notifies on 5h reset recovery (`>= 95%`).
 - **Notch-Aware Auto-Compact**: Automatically switches to compact icon-only concentric rings when a MacBook notch crowds the menu bar.
 - **100% Local Read-Only**: Reads only documented local files/official `agy statusLine` JSON cache. Never injects into processes, never probes undocumented internal RPCs, and never rewrites your CLI configs.
 

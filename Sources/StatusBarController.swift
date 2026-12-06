@@ -216,11 +216,21 @@ final class StatusBarController: NSObject {
 
     private func buildContextMenu() -> NSMenu {
         let lang = manager.config.language
+        let alerting = manager.config.enableNotifications && manager.config.lowQuotaAlertPercent > 0
+        let alertTitle = alerting
+            ? L10n.t(
+                "🔔 预警已开 (≤\(manager.config.lowQuotaAlertPercent)%) · 静音",
+                "🔔 Alerts On (≤\(manager.config.lowQuotaAlertPercent)%) · Mute",
+                lang: lang
+            )
+            : L10n.t("🔕 预警已静音 · 恢复", "🔕 Alerts Muted · Unmute", lang: lang)
+
         let menu = NSMenu()
         let items: [(String, Selector?)] = [
             (L10n.t("立即刷新", "Refresh Now", lang: lang), #selector(contextRefreshNow)),
             (L10n.t("同步 AGY 配额", "Sync AGY Quota", lang: lang), #selector(contextSyncAgy)),
             ("", nil),
+            (alertTitle, #selector(contextToggleNotifications)),
             (L10n.t("切换语言 (EN/中)", "Switch Language (EN/中)", lang: lang), #selector(contextToggleLanguage)),
             (L10n.t("偏好设置...", "Preferences...", lang: lang), #selector(contextOpenPreferences)),
             (L10n.t("缩小系统时钟...", "Shrink System Clock...", lang: lang), #selector(contextOpenSystemClock)),
@@ -246,6 +256,19 @@ final class StatusBarController: NSObject {
 
     @objc private func contextSyncAgy() {
         manager.syncAgyAndRefresh(force: true)
+    }
+
+    @objc private func contextToggleNotifications() {
+        manager.updateConfig { cfg in
+            if cfg.enableNotifications && cfg.lowQuotaAlertPercent > 0 {
+                cfg.enableNotifications = false
+            } else {
+                cfg.enableNotifications = true
+                if cfg.lowQuotaAlertPercent == 0 {
+                    cfg.lowQuotaAlertPercent = 15
+                }
+            }
+        }
     }
 
     @objc private func contextToggleLanguage() {

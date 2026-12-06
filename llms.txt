@@ -11,6 +11,6 @@
 - Displays Beijing, Tokyo, Singapore, Hong Kong, London, Berlin, New York, or UTC in the macOS menu bar or Windows taskbar while preserving clean US system timezone (`America/Los_Angeles`).
 - Concentric dual-ring gauges distinguish Weekly/7d quota (outer ring) vs 5-hour rolling window (inner ring).
 - Clean-Env Sentinel checks system timezone alignment against outbound IP region/timezone.
-- Smart Agent Advisor recommends which agent has the best remaining headroom and sends native low-quota (`<= 15%`) and reset-recovery (`>= 95%`) notifications.
-- Read-only `fal.ai`, DeepSeek, and OpenRouter balance & daily model spend monitoring (`v1.2.0`), with live USD labels in the menu bar, slim active-only dashboard popover, inline key paste, and right-click context menu.
+- Smart Agent Advisor recommends which agent has the best remaining headroom and supports customizable low-quota alert thresholds (`0%` off / `5%`–`30%`) with a 6-hour persistent cooldown, right-click mute, and reset-recovery (`>= 95%`) notifications.
+- Read-only `fal.ai`, DeepSeek, and OpenRouter balance & daily model spend monitoring (`v1.2.1`), with live USD labels in the menu bar, slim active-only dashboard popover, quick gauge-style switcher, inline key paste, and right-click context menu.
 - 100% local read-only parsing (`~/.gemini/antigravity-cli/quota-cache.json`, `~/.codex/sessions`, `~/.claude/projects`), MIT licensed, zero telemetry.

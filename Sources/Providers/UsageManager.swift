@@ -38,7 +38,7 @@ final class UsageManager: ObservableObject {
     private var refreshTask: Task<Void, Never>?
     private var agySyncTask: Task<Void, Never>?
     private var envTask: Task<Void, Never>?
-    private var alertTracker = QuotaAlertTracker()
+    private var alertTracker = QuotaAlertTracker(persistCooldown: true)
     private var directoryWatcher: DirectoryWatcher?
 
     init(store: ConfigStore = .shared) {

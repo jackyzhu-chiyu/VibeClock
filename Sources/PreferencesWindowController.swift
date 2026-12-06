@@ -23,6 +23,9 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate, N
     private let gaugeStylePopup = NSPopUpButton()
     private let autoCompactCheck = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let notificationsCheck = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    private let alertThresholdRowLabel = NSTextField(labelWithString: "")
+    private let alertThresholdPopup = NSPopUpButton()
+    private let alertThresholdOptions: [Int] = [0, 5, 10, 15, 20, 30]
     private let envSentinelCheck = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let refreshRowLabel = NSTextField(labelWithString: "")
     private let refreshPopup = NSPopUpButton()
@@ -72,7 +75,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate, N
     init(manager: UsageManager) {
         self.manager = manager
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 600, height: 640),
+            contentRect: NSRect(x: 0, y: 0, width: 600, height: 665),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -195,6 +198,10 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate, N
         notificationsCheck.target = self
         notificationsCheck.action = #selector(toggleNotifications)
         root.addArrangedSubview(notificationsCheck)
+
+        alertThresholdPopup.target = self
+        alertThresholdPopup.action = #selector(alertThresholdChanged)
+        root.addArrangedSubview(labeledRow(alertThresholdRowLabel, control: alertThresholdPopup))
 
         envSentinelCheck.target = self
         envSentinelCheck.action = #selector(toggleEnvSentinel)
@@ -545,7 +552,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate, N
         )
         falKeyRowLabel.stringValue = L10n.t("fal.ai 账单 Key：", "fal.ai Key (BILLING):", lang: lang)
         falBudgetRowLabel.stringValue = L10n.t("fal.ai 预算基线 ($)：", "fal.ai Budget ($):", lang: lang)
-        falBudgetHint.stringValue = L10n.t("用于折算圆盘 100% 与 ≤15% 预警", "100% ring baseline / <=15% alert", lang: lang)
+        falBudgetHint.stringValue = L10n.t("用于折算圆盘 100% 与低额预警", "100% ring baseline / low alert", lang: lang)
         deepseekRowLabel.stringValue = L10n.t("DeepSeek API Key：", "DeepSeek API Key:", lang: lang)
         openrouterRowLabel.stringValue = L10n.t("OpenRouter Key：", "OpenRouter Key:", lang: lang)
         pasteFalBtn.title = L10n.t("粘贴", "Paste", lang: lang)
@@ -588,7 +595,22 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate, N
         beijingDayCheck.title = L10n.t("按目标时区零点统计今日用量", "Use target timezone midnight for daily stats", lang: lang)
         showUsageCheck.title = L10n.t("在菜单栏显示用量圆盘", "Show usage rings in menu bar", lang: lang)
         autoCompactCheck.title = L10n.t("刘海屏多指标时自动收起百分比文字防遮挡", "Auto-compact rings on notched screens", lang: lang)
-        notificationsCheck.title = L10n.t("配额 ≤15% 预警 & 5h 恢复满血时系统通知", "Notify on low quota (<=15%) & reset", lang: lang)
+        notificationsCheck.title = L10n.t("低配额预警 & 5h 恢复满血时系统通知", "Low-quota & 5h reset notifications", lang: lang)
+        alertThresholdRowLabel.stringValue = L10n.t("低额预警阈值：", "Low Quota Threshold:", lang: lang)
+        alertThresholdPopup.removeAllItems()
+        for val in alertThresholdOptions {
+            if val == 0 {
+                alertThresholdPopup.addItem(withTitle: L10n.t("关闭低额预警 (0%)", "Off (0%)", lang: lang))
+            } else {
+                alertThresholdPopup.addItem(withTitle: "≤ \(val)%")
+            }
+        }
+        if let aIdx = alertThresholdOptions.firstIndex(of: cfg.lowQuotaAlertPercent) {
+            alertThresholdPopup.selectItem(at: aIdx)
+        } else if let defIdx = alertThresholdOptions.firstIndex(of: 15) {
+            alertThresholdPopup.selectItem(at: defIdx)
+        }
+        alertThresholdPopup.isEnabled = cfg.enableNotifications
         envSentinelCheck.title = L10n.t("防封号环境哨兵 (对比系统时区与代理出口 IP)", "Clean-Env Sentinel (check IP vs system TZ)", lang: lang)
         launchAtLoginCheck.title = L10n.t("登录 Mac 时自动启动", "Launch at login", lang: lang)
 
@@ -785,6 +807,13 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate, N
 
     @objc private func toggleNotifications() {
         manager.updateConfig { $0.enableNotifications = (notificationsCheck.state == .on) }
+    }
+
+    @objc private func alertThresholdChanged() {
+        let idx = alertThresholdPopup.indexOfSelectedItem
+        guard idx >= 0 && idx < alertThresholdOptions.count else { return }
+        let threshold = alertThresholdOptions[idx]
+        manager.updateConfig { $0.lowQuotaAlertPercent = threshold }
     }
 
     @objc private func toggleEnvSentinel() {

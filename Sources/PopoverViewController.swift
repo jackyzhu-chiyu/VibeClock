@@ -84,6 +84,12 @@ final class PopoverViewController: NSViewController {
     private let agyPoolSeg = NSSegmentedControl(labels: ["最低瓶颈", "Gemini", "3P/Claude"], trackingMode: .selectOne, target: nil, action: nil)
     private let agySyncBtn = NSButton(title: "", target: nil, action: nil)
 
+    private let styleLbl = NSTextField(labelWithString: "")
+    private let gaugeStyleSeg = NSSegmentedControl(labels: ["双环", "双环+%", "圆盘"], trackingMode: .selectOne, target: nil, action: nil)
+    private let showGaugesCheck = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    private let prefixCheck = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    private let secondsCheck = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+
     private let langToggleBtn = NSButton(title: "EN", target: nil, action: nil)
     private let feedbackBtn = NSButton(title: "", target: nil, action: nil)
     private let moreBtn = NSButton(title: "", target: nil, action: nil)
@@ -180,6 +186,57 @@ final class PopoverViewController: NSViewController {
         addSourceBtn.target = self
         addSourceBtn.action = #selector(addSourceClicked(_:))
         mainStack.addArrangedSubview(addSourceBtn)
+
+        mainStack.addArrangedSubview(makeSeparator())
+
+        // Compact Quick Style & Bar Toggles
+        let styleRow = NSView()
+        styleRow.translatesAutoresizingMaskIntoConstraints = false
+        styleLbl.font = NSFont.systemFont(ofSize: 11, weight: .medium)
+        styleLbl.textColor = .secondaryLabelColor
+        styleLbl.translatesAutoresizingMaskIntoConstraints = false
+
+        gaugeStyleSeg.controlSize = .small
+        gaugeStyleSeg.target = self
+        gaugeStyleSeg.action = #selector(gaugeStyleChanged)
+        gaugeStyleSeg.translatesAutoresizingMaskIntoConstraints = false
+
+        styleRow.addSubview(styleLbl)
+        styleRow.addSubview(gaugeStyleSeg)
+        NSLayoutConstraint.activate([
+            styleRow.widthAnchor.constraint(equalToConstant: contentWidth),
+            styleRow.heightAnchor.constraint(equalToConstant: 22),
+            styleLbl.leadingAnchor.constraint(equalTo: styleRow.leadingAnchor),
+            styleLbl.centerYAnchor.constraint(equalTo: styleRow.centerYAnchor),
+            gaugeStyleSeg.trailingAnchor.constraint(equalTo: styleRow.trailingAnchor),
+            gaugeStyleSeg.centerYAnchor.constraint(equalTo: styleRow.centerYAnchor)
+        ])
+        mainStack.addArrangedSubview(styleRow)
+
+        let togglesRow = NSView()
+        togglesRow.translatesAutoresizingMaskIntoConstraints = false
+
+        let leftChecks = NSStackView(views: [showGaugesCheck, prefixCheck, secondsCheck])
+        leftChecks.orientation = .horizontal
+        leftChecks.alignment = .centerY
+        leftChecks.spacing = 12
+        leftChecks.translatesAutoresizingMaskIntoConstraints = false
+        [showGaugesCheck, prefixCheck, secondsCheck].forEach {
+            $0.controlSize = .small
+            $0.target = self
+        }
+        showGaugesCheck.action = #selector(toggleShowGauges)
+        prefixCheck.action = #selector(togglePrefix)
+        secondsCheck.action = #selector(toggleSeconds)
+
+        togglesRow.addSubview(leftChecks)
+        NSLayoutConstraint.activate([
+            togglesRow.widthAnchor.constraint(equalToConstant: contentWidth),
+            togglesRow.heightAnchor.constraint(equalToConstant: 18),
+            leftChecks.leadingAnchor.constraint(equalTo: togglesRow.leadingAnchor),
+            leftChecks.centerYAnchor.constraint(equalTo: togglesRow.centerYAnchor)
+        ])
+        mainStack.addArrangedSubview(togglesRow)
 
         mainStack.addArrangedSubview(makeSeparator())
 
@@ -731,10 +788,18 @@ final class PopoverViewController: NSViewController {
 
         listTitle.stringValue = L10n.popSectionTitle(lang)
         addSourceBtn.title = L10n.t("+ 添加数据源 ▾", "+ Add Source ▾", lang: lang)
+        styleLbl.stringValue = L10n.gaugeStyleLabel(lang)
+        showGaugesCheck.title = L10n.showGaugesLabel(lang)
+        prefixCheck.title = L10n.prefixLabel(lang)
+        secondsCheck.title = L10n.secondsLabel(lang)
         langToggleBtn.title = lang.toggleBadge
         feedbackBtn.title = L10n.feedbackButton(lang)
         moreBtn.title = L10n.settingsButton(lang)
         quitBtn.title = L10n.quitButton(lang)
+
+        gaugeStyleSeg.setLabel(L10n.t("双环", "Rings", lang: lang), forSegment: 0)
+        gaugeStyleSeg.setLabel(L10n.t("双环+%", "Rings+%", lang: lang), forSegment: 1)
+        gaugeStyleSeg.setLabel(L10n.t("圆盘", "Pie", lang: lang), forSegment: 2)
 
         agyPoolSeg.setLabel(AgyPoolFilter.bottleneck.displayName(lang), forSegment: 0)
         agyPoolSeg.setLabel(AgyPoolFilter.gemini.displayName(lang), forSegment: 1)
@@ -755,6 +820,13 @@ final class PopoverViewController: NSViewController {
         if let pIdx = AgyPoolFilter.allCases.firstIndex(of: cfg.agyPoolFilter) {
             agyPoolSeg.selectedSegment = pIdx
         }
+
+        if let idx = GaugeStyle.allCases.firstIndex(of: cfg.gaugeStyle) {
+            gaugeStyleSeg.selectedSegment = idx
+        }
+        showGaugesCheck.state = cfg.showBarUsage ? .on : .off
+        prefixCheck.state = cfg.showBeijingPrefix ? .on : .off
+        secondsCheck.state = (cfg.clockFormat == .hms) ? .on : .off
 
         updateClockLabels()
         syncEnvStatus()
@@ -1105,6 +1177,26 @@ final class PopoverViewController: NSViewController {
             alert.messageText = "Error"
             alert.informativeText = error.localizedDescription
             alert.runModal()
+        }
+    }
+
+    @objc private func gaugeStyleChanged() {
+        let idx = gaugeStyleSeg.selectedSegment
+        guard idx >= 0 && idx < GaugeStyle.allCases.count else { return }
+        manager.updateConfig { $0.gaugeStyle = GaugeStyle.allCases[idx] }
+    }
+
+    @objc private func toggleShowGauges() {
+        manager.updateConfig { $0.showBarUsage = (showGaugesCheck.state == .on) }
+    }
+
+    @objc private func togglePrefix() {
+        manager.updateConfig { $0.showBeijingPrefix = (prefixCheck.state == .on) }
+    }
+
+    @objc private func toggleSeconds() {
+        manager.updateConfig {
+            $0.clockFormat = (secondsCheck.state == .on) ? .hms : .hm
         }
     }
 
